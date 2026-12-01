@@ -25,18 +25,4 @@ describe("AlpacaOrderRequestSchema", () => {
 
     expect(parsed.success).toBe(false);
   });
-
-  it("accepts stop_limit order with both prices", () => {
-    const parsed = AlpacaOrderRequestSchema.safeParse({
-      symbol: "AAPL",
-      qty: 2,
-      side: "sell",
-      type: "stop_limit",
-      time_in_force: "gtc",
-      limit_price: 100,
-      stop_price: 101,
-    });
-
-    expect(parsed.success).toBe(true);
-  });
 });

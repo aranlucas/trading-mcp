@@ -2,20 +2,21 @@ import { describe, expect, it } from "vitest";
 import { analyzeHistory } from "@/lib/technicals.js";
 
 describe("analyzeHistory", () => {
-  it.each([0, 10, 14, 15, 19, 20, 25, 26, 33, 34, 49, 50, 199, 200])(
-    "reports availability independently with %i closes",
-    (length) => {
-      const analysis = analyzeHistory(Array.from({ length }, (_, i) => 100 + i));
-      expect(analysis.rsi14 === null).toBe(length < 15);
-      expect(analysis.sma20 === null).toBe(length < 20);
-      expect(analysis.sma50 === null).toBe(length < 50);
-      expect(analysis.sma200 === null).toBe(length < 200);
-      expect(analysis.ema12 === null).toBe(length < 12);
-      expect(analysis.ema26 === null).toBe(length < 26);
-      expect(analysis.bollingerBands === null).toBe(length < 20);
-      expect(analysis.macd === null).toBe(length < 34);
-    },
-  );
+  it.each([
+    ["ema12", 11, 12],
+    ["rsi14", 14, 15],
+    ["sma20", 19, 20],
+    ["bollingerBands", 19, 20],
+    ["ema26", 25, 26],
+    ["macd", 33, 34],
+    ["sma50", 49, 50],
+    ["sma200", 199, 200],
+  ] as const)("first reports %s between %i and %i closes", (indicator, tooShort, enough) => {
+    const closes = Array.from({ length: enough }, (_, i) => 100 + i);
+
+    expect(analyzeHistory(closes.slice(0, tooShort))[indicator]).toBeNull();
+    expect(analyzeHistory(closes)[indicator]).toEqual(expect.anything());
+  });
 
   it("uses only the last period for SMA and trailing RSI changes", () => {
     const history = [1_000, ...Array.from({ length: 50 }, (_, i) => 100 + i)];

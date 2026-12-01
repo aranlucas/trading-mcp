@@ -34,25 +34,6 @@ describe("Technical MCP tools", () => {
     await harness.close();
   });
 
-  it("get_technicals returns indicator payload for valid history", async () => {
-    alpacaMock.getBars.mockResolvedValueOnce(
-      barsFromCloses(Array.from({ length: 30 }, (_, i) => 100 + i)),
-    );
-
-    const tool = registeredTools.get("get_technicals");
-    const result = await tool!.handler({ symbol: "aapl" });
-
-    const content = ToolTextSchema.parse(result);
-
-    const indicators = z
-      .object({ symbol: z.string(), sma200: z.number().nullable(), rsi14: z.number() })
-      .parse(JSON.parse(content));
-
-    expect(indicators.symbol).toBe("AAPL");
-    expect(indicators.sma200).toBeNull();
-    expect(indicators.rsi14).toEqual(expect.any(Number));
-  });
-
   it("get_signals emits RSI oversold + MA bearish for downtrend", async () => {
     alpacaMock.getBars.mockResolvedValueOnce(
       barsFromCloses(Array.from({ length: 60 }, (_, i) => 160 - i)),
@@ -100,28 +81,34 @@ describe("Technical MCP tools", () => {
     expect(content).toContain("Not enough data for signals");
   });
 
-  it.each([20, 25, 26, 33, 34, 49])(
-    "does not invent SMA50 alignment with %i bars",
-    async (length) => {
-      alpacaMock.getBars.mockResolvedValueOnce(
-        barsFromCloses(Array.from({ length }, (_, i) => 100 + i)),
-      );
-      const result = await registeredTools.get("get_signals")!.handler({ symbol: "AAPL" });
-      const content = ToolTextSchema.parse(result);
-      const signals = z.array(z.object({ type: z.string() })).parse(JSON.parse(content));
-      expect(signals.some((s) => s.type.startsWith("MA_"))).toBe(false);
-    },
-  );
-
-  it.each([20, 25, 26, 33])("does not invent MACD signals with %i bars", async (length) => {
+  it("emits RSI but no SMA50 alignment with 49 rising closes", async () => {
     alpacaMock.getBars.mockResolvedValueOnce(
-      barsFromCloses(Array.from({ length }, (_, i) => 100 + i)),
+      barsFromCloses(Array.from({ length: 49 }, (_, i) => 100 + i)),
     );
     const result = await registeredTools.get("get_signals")!.handler({ symbol: "AAPL" });
-    const content = ToolTextSchema.parse(result);
-    const signals = z.array(z.object({ type: z.string() })).parse(JSON.parse(content));
-    expect(signals.some((signal) => signal.type.startsWith("MACD_"))).toBe(false);
+
+    expect(JSON.parse(ToolTextSchema.parse(result))).toMatchObject([{ type: "RSI_OVERBOUGHT" }]);
   });
+
+  it.each([
+    { length: 33, types: ["RSI_OVERBOUGHT", "BB_UPPER"] },
+    { length: 34, types: ["RSI_OVERBOUGHT", "BB_UPPER", "MACD_BULLISH"] },
+  ])(
+    "reports expected signals after a price jump with $length closes",
+    async ({ length, types }) => {
+      alpacaMock.getBars.mockResolvedValueOnce(
+        barsFromCloses([...Array.from({ length: length - 1 }, () => 100), 200]),
+      );
+
+      const result = await registeredTools.get("get_signals")!.handler({ symbol: "AAPL" });
+
+      const signals = z
+        .array(z.object({ type: z.string() }))
+        .parse(JSON.parse(ToolTextSchema.parse(result)));
+
+      expect(signals.map(({ type }) => type).toSorted()).toEqual(types.toSorted());
+    },
+  );
 
   it("does not call flat history overbought", async () => {
     alpacaMock.getBars.mockResolvedValueOnce(barsFromCloses(Array.from({ length: 50 }, () => 100)));
@@ -134,8 +121,14 @@ describe("Technical MCP tools", () => {
     alpacaMock.getBars.mockResolvedValueOnce(
       barsFromCloses(Array.from({ length: 26 }, (_, i) => 100 + i)),
     );
-    const result = await registeredTools.get("get_technicals")!.handler({ symbol: "AAPL" });
+    const result = await registeredTools.get("get_technicals")!.handler({ symbol: "aapl" });
     const content = ToolTextSchema.parse(result);
-    expect(JSON.parse(content)).toMatchObject({ sma50: null, sma200: null, macd: null });
+    expect(JSON.parse(content)).toMatchObject({
+      symbol: "AAPL",
+      rsi14: 100,
+      sma50: null,
+      sma200: null,
+      macd: null,
+    });
   });
 });

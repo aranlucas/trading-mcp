@@ -61,8 +61,6 @@ describe("quotesRoutes", () => {
 
     const start = yahooMock.getHistory.mock.calls[0]?.[1];
     expect(start).toBeInstanceOf(Date);
-    const expected = new Date(frozen);
-    expected.setDate(expected.getDate() - 10);
-    expect(start?.getTime()).toBe(expected.getTime());
+    expect(start?.toISOString()).toBe("2024-01-22T12:00:00.000Z");
   });
 });

@@ -75,7 +75,10 @@ describe("Polygon previous-session snapshots", () => {
   });
 
   it.each([{}, { c: 0 }, { c: -1 }])("rejects a bar without a usable close: %j", async (bar) => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ results: [bar] })));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(Response.json({ ticker: "TEST", results: [bar] })),
+    );
     const { polygon } = await import("@/providers/polygon.js");
     expect(await polygon.getPreviousClose("TEST")).toBeNull();
   });
