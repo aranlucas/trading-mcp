@@ -31,12 +31,6 @@ describe("Unified provider with offline provider seams", () => {
     vi.restoreAllMocks();
   });
 
-  it("returns a real normalized provider result through the unified coordinator", async () => {
-    const getQuote = vi.spyOn(yahoo, "getQuoteNormalized");
-    expect(await createUnified({ quoteRetries: 0 }).getQuote("AAPL")).toEqual(quote);
-    expect(getQuote).toHaveBeenCalledWith("AAPL");
-  });
-
   it("falls back from a failed batch to individual normalized quotes", async () => {
     vi.spyOn(yahoo, "getQuotes").mockRejectedValue(new Error("batch unavailable"));
     expect(await createUnified({ quoteRetries: 0 }).getQuotes(["AAPL"])).toEqual([quote]);

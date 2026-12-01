@@ -254,21 +254,20 @@ describe("ScreenerService", () => {
     ]);
   });
 
-  describe.each([
-    { criteria: { minRsi: 0 }, required: 15 },
-    { criteria: { maxRsi: 100 }, required: 15 },
-    { criteria: { aboveSma20: true }, required: 20 },
-    { criteria: { aboveSma50: true }, required: 50 },
-    { criteria: { minRsi: 0, aboveSma50: true }, required: 50 },
-  ])("history required by $criteria", ({ criteria, required }) => {
-    it.each([0, 10, 14, 15, 19, 20, 49, 50])(
-      "requires enough observations for every predicate (%i bars)",
-      async (length) => {
-        alpaca.getBars.mockResolvedValue(generateBarsForSmaAlignment(true, true, length));
-        const results = await screener.scan({ symbols: ["AAPL"], ...criteria });
-        expect(results).toHaveLength(length >= required ? 1 : 0);
-      },
-    );
+  it.each([
+    { criteria: { minRsi: 0 }, tooShort: 14, enough: 15 },
+    { criteria: { maxRsi: 100 }, tooShort: 14, enough: 15 },
+    { criteria: { aboveSma20: true }, tooShort: 19, enough: 20 },
+    { criteria: { aboveSma50: true }, tooShort: 49, enough: 50 },
+    { criteria: { minRsi: 0, aboveSma50: true }, tooShort: 49, enough: 50 },
+  ])("requires available history for $criteria", async ({ criteria, tooShort, enough }) => {
+    const scan = { symbols: ["AAPL"], ...criteria };
+    alpaca.getBars
+      .mockResolvedValueOnce(generateBarsForSmaAlignment(true, true, tooShort))
+      .mockResolvedValueOnce(generateBarsForSmaAlignment(true, true, enough));
+
+    expect(await screener.scan(scan)).toEqual([]);
+    expect(await screener.scan(scan)).toMatchObject([{ symbol: "AAPL" }]);
   });
 
   it("honors zero maximum RSI and price thresholds", async () => {
@@ -295,7 +294,6 @@ describe("ScreenerService", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     alpaca.getBars.mockImplementation((symbol) => Promise.resolve(barsForSymbol(symbol)));
-    process.env.SCREENER_PROVIDER = "alpaca";
     screener = new ScreenerService(alpaca);
   });
 
@@ -362,34 +360,23 @@ describe("ScreenerService", () => {
   });
 
   describe("getMovers", () => {
-    it("should return top gainers sorted by change percent", async () => {
-      const movers = await screener.getMovers("gainers", 5);
+    it("excludes losses and applies the limit after ranking gainers", async () => {
+      const gainers = await screener.getMovers("gainers", 5);
+      const topTwo = await screener.getMovers("gainers", 2);
 
-      expect(movers.length).toBeLessThanOrEqual(5);
-      expect(movers.every((m) => m.changePercent > 0)).toBe(true);
-
-      // Should be sorted descending by changePercent
-      for (let i = 1; i < movers.length; i++) {
-        expect(movers[i - 1]!.changePercent).toBeGreaterThanOrEqual(movers[i]!.changePercent);
-      }
+      expect(gainers.map((m) => m.symbol)).toEqual(["NVDA", "GOOGL", "AAPL", "MSFT"]);
+      expect(topTwo.map((m) => m.symbol)).toEqual(["NVDA", "GOOGL"]);
     });
 
-    it("should return top losers sorted by change percent", async () => {
+    it("returns only losers, with the steepest decline first", async () => {
+      const snapshots = new Map(mockSnapshots);
+      const meta = mockSnapshots.get("INTC")!;
+      snapshots.set("META", { ...meta, symbol: "META", price: 90, close: 100 });
+      alpaca.getSnapshots.mockResolvedValueOnce(snapshots);
+
       const movers = await screener.getMovers("losers", 5);
 
-      expect(movers.length).toBeLessThanOrEqual(5);
-      expect(movers.every((m) => m.changePercent < 0)).toBe(true);
-
-      // Should be sorted ascending by changePercent (most negative first)
-      for (let i = 1; i < movers.length; i++) {
-        expect(movers[i - 1]!.changePercent).toBeLessThanOrEqual(movers[i]!.changePercent);
-      }
-    });
-
-    it("should respect the limit parameter", async () => {
-      const movers = await screener.getMovers("gainers", 2);
-
-      expect(movers.length).toBeLessThanOrEqual(2);
+      expect(movers.map((m) => m.symbol)).toEqual(["META", "INTC"]);
     });
 
     it("should compute change percent vs previous close (not open)", async () => {
@@ -404,52 +391,29 @@ describe("ScreenerService", () => {
   });
 
   describe("getSignals", () => {
-    it("should generate RSI_OVERSOLD signal when RSI < 30", async () => {
-      // INTC returns oversold bars
-      const signals = await screener.getSignals(["INTC"]);
+    it("emits signals for oversold and overbought symbols in the same watchlist", async () => {
+      const signals = (await screener.getSignals(["INTC", "AAPL", "NVDA"])).toSorted((a, b) =>
+        a.symbol.localeCompare(b.symbol),
+      );
 
-      expect(signals).toHaveLength(1);
-      expect(signals[0]).toMatchObject({
-        symbol: "INTC",
-        type: "RSI_OVERSOLD",
-        direction: "bullish",
-        description: "RSI at 21.4 - oversold",
-      });
+      expect(signals).toMatchObject([
+        {
+          symbol: "INTC",
+          type: "RSI_OVERSOLD",
+          direction: "bullish",
+          description: "RSI at 21.4 - oversold",
+        },
+        {
+          symbol: "NVDA",
+          type: "RSI_OVERBOUGHT",
+          direction: "bearish",
+          description: "RSI at 85.7 - overbought",
+        },
+      ]);
       expect(signals[0]?.strength).toBeCloseTo(0.2857, 3);
+      expect(signals[1]?.strength).toBeCloseTo(0.5238, 3);
       expect(signals[0]?.timestamp).toEqual(expect.any(String));
-      expect(alpaca.getBars).toHaveBeenCalledWith("INTC", 60);
-    });
-
-    it("should generate RSI_OVERBOUGHT signal when RSI > 70", async () => {
-      // NVDA returns overbought bars
-      const signals = await screener.getSignals(["NVDA"]);
-
-      expect(signals).toHaveLength(1);
-      expect(signals[0]).toMatchObject({
-        symbol: "NVDA",
-        type: "RSI_OVERBOUGHT",
-        direction: "bearish",
-        description: "RSI at 85.7 - overbought",
-      });
-      expect(signals[0]?.strength).toBeCloseTo(0.5238, 3);
-      expect(signals[0]?.timestamp).toEqual(expect.any(String));
-      expect(alpaca.getBars).toHaveBeenCalledWith("NVDA", 60);
-    });
-
-    it("should return empty array for symbols without signals", async () => {
-      // Reset mock to return neutral bars for all
-      vi.mocked(alpaca.getBars).mockResolvedValue(mockBarsNeutral);
-
-      const signals = await screener.getSignals(["AAPL"]);
-
-      expect(signals).toEqual([]);
-    });
-
-    it("should process multiple symbols", async () => {
-      const symbols = ["AAPL", "MSFT", "GOOGL"];
-      await screener.getSignals(symbols);
-
-      expect(alpaca.getBars).toHaveBeenCalledTimes(symbols.length);
+      expect(signals[1]?.timestamp).toEqual(expect.any(String));
     });
   });
 });

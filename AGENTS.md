@@ -30,9 +30,10 @@ name the library and why it did not fit.
 
 ## Tests
 
-Identify the behavior, a credible mistake the test catches and an independently
-justified expected result. Protect contracts rather than internal structure;
-keep tests small and deterministic, and use integration tests for interactions
-isolated tests cannot establish. Keep implementation logic out of expectations
-and mocks. Retain checks with distinct behavioral value; remove temporary
-scaffolding. Fix failures without weakening their assertions.
+Before adding a test, name the specific behavior, a credible mistake it catches,
+and an independently justified expected result. Protect observable contracts.
+Prefer small, fast, deterministic tests with failures that show what broke. Use
+integration or end-to-end tests for interactions isolated tests cannot establish.
+Keep implementation logic out of assertions and mocks. Retain checks with
+distinct behavioral value and remove temporary scaffolding. Never delete or
+weaken a failing test to make the suite pass.

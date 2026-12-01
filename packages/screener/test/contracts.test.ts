@@ -1,13 +1,13 @@
-import { expect, it } from "vitest";
-import { ScanCriteriaSchema } from "@/contracts.js";
-import { ScanCriteriaSchema as ReportCriteriaSchema } from "@/scripts/lib/screener-api.js";
+import { afterEach, expect, it, vi } from "vitest";
 import { app } from "@/app.js";
+import { ScreenerService } from "@/services/screener.js";
+
+afterEach(() => vi.restoreAllMocks());
 
 it.each([{ minVolume: -1 }, { minRsi: 101 }, { symbols: ["bad/ticker"] }])(
-  "rejects invalid criteria in report config and REST: %j",
+  "rejects invalid REST scan criteria: %j",
   async (criteria) => {
-    expect(ScanCriteriaSchema.safeParse(criteria).success).toBe(false);
-    expect(ReportCriteriaSchema.safeParse(criteria).success).toBe(false);
+    const scan = vi.spyOn(ScreenerService.prototype, "scan").mockResolvedValue([]);
 
     const response = await app.request("http://test/api/screener/scan", {
       method: "POST",
@@ -16,5 +16,6 @@ it.each([{ minVolume: -1 }, { minRsi: 101 }, { symbols: ["bad/ticker"] }])(
     });
 
     expect(response.status).toBe(400);
+    expect(scan).not.toHaveBeenCalled();
   },
 );

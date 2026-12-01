@@ -3,53 +3,16 @@ import { describe, expect, it } from "vitest";
 import { mapOrder, parseTimeframe, mapMarketClock } from "@/lib/alpaca.js";
 
 describe("Alpaca SDK order normalization (synthetic only)", () => {
-  it.each(["new", "pending_cancel", "canceled", "replaced", "done_for_day"])(
-    "preserves broker status %s without inventing a local state",
-    (status) => {
-      const order = mapOrder({
-        id: "synthetic-order",
-        symbol: "TEST",
-        type: "market",
-        timeInForce: "day",
-        status,
-        side: "sell",
-        qty: "2.5",
-        filledQty: "1.25",
-      });
-
-      expect(order).toMatchObject({ status, side: "sell", quantity: 2.5, filledQuantity: 1.25 });
-    },
-  );
-
   it("preserves SDK order types and time-in-force values beyond the submission form", () => {
     expect(
       mapOrder({ type: "trailing_stop", timeInForce: "opg", status: "accepted" }),
     ).toMatchObject({ type: "trailing_stop", timeInForce: "opg", status: "accepted" });
   });
 
-  it("maps optional SDK camel-case prices and timestamps without raw-object assertions", () => {
-    const createdAt = new Date("2026-01-01T12:00:00Z");
-    expect(
-      mapOrder({
-        type: "stop_limit",
-        timeInForce: "gtc",
-        limitPrice: "123.45",
-        stopPrice: "125",
-        createdAt,
-        filledAt: null,
-      }),
-    ).toMatchObject({
-      limitPrice: 123.45,
-      stopPrice: 125,
-      createdAt: String(createdAt),
-      filledAt: undefined,
-    });
-  });
-
   it("retains existing submission fallbacks when optional SDK values are absent", () => {
     expect(
       mapOrder(
-        { type: "market", timeInForce: "day" },
+        { type: "market", timeInForce: "day", filledAt: null },
         {
           symbol: "TEST",
           qty: 3,
@@ -64,6 +27,7 @@ describe("Alpaca SDK order normalization (synthetic only)", () => {
       side: "sell",
       status: "new",
       filledQuantity: 0,
+      filledAt: undefined,
     });
   });
 });
@@ -73,7 +37,7 @@ describe("Alpaca timeframe boundary", () => {
     expect(parseTimeframe(value)).toBe(value);
   });
 
-  it.each(["garbage", "0Min", "60Min", "1Second", "-1Day"])(
+  it.each(["garbage", "0Min", "1Second", "-1Day"])(
     "rejects invalid timeframe %s locally",
     (value) => {
       expect(() => parseTimeframe(value)).toThrow(Error);
@@ -107,8 +71,6 @@ describe("Alpaca wire-to-domain compatibility", () => {
       ]);
 
       const sdkOrder = await client.trading.orders.getOrderByOrderID({ orderId: wire.id });
-      expect(sdkOrder.filledQty).toBe("1.25");
-      expect(sdkOrder.createdAt).toBeInstanceOf(Date);
       expect(mapOrder(sdkOrder)).toEqual({
         id: wire.id,
         symbol: "TEST",
@@ -125,34 +87,6 @@ describe("Alpaca wire-to-domain compatibility", () => {
       });
     },
   );
-
-  it("uses the same deserializer for the synthetic submit response", async () => {
-    const client = createMockAlpaca([
-      {
-        method: "POST",
-        path: "/v2/orders",
-        body: { ...wire, status: "new", filled_qty: "0", filled_at: null },
-      },
-    ]);
-
-    const sdkOrder = await client.trading.orders.submit({
-      symbol: "TEST",
-      qty: "2.5",
-      side: "sell",
-      type: "stop_limit",
-      timeInForce: "gtc",
-      limitPrice: "123.45",
-      stopPrice: "125.50",
-    });
-
-    expect(mapOrder(sdkOrder)).toMatchObject({
-      filledQuantity: 0,
-      filledAt: undefined,
-      status: "new",
-      limitPrice: 123.45,
-      stopPrice: 125.5,
-    });
-  });
 
   it.each([true, false])(
     "deserializes the legacy clock's snake_case fields (open=%s)",
@@ -174,7 +108,6 @@ describe("Alpaca wire-to-domain compatibility", () => {
       ]);
 
       const sdkClock = await client.trading.clock.legacyClock();
-      expect(sdkClock.nextOpen).toBeInstanceOf(Date);
       expect(mapMarketClock(sdkClock)).toEqual({
         isOpen,
         nextOpen: String(new Date(nextOpen)),

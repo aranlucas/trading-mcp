@@ -29,51 +29,58 @@ function callOrder(mcp: Awaited<ReturnType<typeof connectOrders>>, name: string)
   return tool.handler({ orderId: "synthetic-order" });
 }
 
-it("preserves a fill after a 204 cancel acknowledgment through the installed SDK and MCP", async () => {
-  let reads = 0;
+it.each([
+  { status: "filled", filledQty: "1", filledQuantity: 1 },
+  { status: "canceled", filledQty: "0", filledQuantity: 0 },
+])(
+  "preserves the broker's $status state after a 204 cancel acknowledgment",
+  async ({ status, filledQty, filledQuantity }) => {
+    let reads = 0;
 
-  const transport = vi.fn<typeof fetch>().mockImplementation((_url, init) => {
-    if (init?.method === "DELETE") {
-      return Promise.resolve(new Response(null, { status: 204 }));
+    const transport = vi.fn<typeof fetch>().mockImplementation((_url, init) => {
+      if (init?.method === "DELETE") {
+        return Promise.resolve(new Response(null, { status: 204 }));
+      }
+
+      const pending = reads++ === 0;
+
+      return Promise.resolve(
+        Response.json({
+          id: "synthetic-order",
+          symbol: "TEST",
+          status: pending ? "pending_cancel" : status,
+          qty: "1",
+          filled_qty: pending ? "0" : filledQty,
+        }),
+      );
+    });
+
+    vi.stubGlobal("fetch", transport);
+    const mcp = await connectOrders();
+
+    try {
+      expect(JSON.parse(ToolTextSchema.parse(await callOrder(mcp, "cancel_order")))).toMatchObject({
+        orderId: "synthetic-order",
+        status: "cancel_requested",
+      });
+      expect(JSON.parse(ToolTextSchema.parse(await callOrder(mcp, "get_order")))).toMatchObject({
+        status: "pending_cancel",
+        filledQuantity: 0,
+      });
+      expect(JSON.parse(ToolTextSchema.parse(await callOrder(mcp, "get_order")))).toMatchObject({
+        status,
+        filledQuantity,
+      });
+      expect(transport.mock.calls.map(([, init]) => init?.method ?? "GET")).toEqual([
+        "DELETE",
+        "GET",
+        "GET",
+      ]);
+    } finally {
+      await mcp.close();
     }
-
-    const pending = reads++ === 0;
-
-    return Promise.resolve(
-      Response.json({
-        id: "synthetic-order",
-        symbol: "TEST",
-        status: pending ? "pending_cancel" : "filled",
-        qty: "1",
-        filled_qty: pending ? "0" : "1",
-      }),
-    );
-  });
-
-  vi.stubGlobal("fetch", transport);
-  const mcp = await connectOrders();
-
-  try {
-    expect(JSON.parse(ToolTextSchema.parse(await callOrder(mcp, "cancel_order")))).toMatchObject({
-      status: "cancel_requested",
-    });
-    expect(JSON.parse(ToolTextSchema.parse(await callOrder(mcp, "get_order")))).toMatchObject({
-      status: "pending_cancel",
-      filledQuantity: 0,
-    });
-    expect(JSON.parse(ToolTextSchema.parse(await callOrder(mcp, "get_order")))).toMatchObject({
-      status: "filled",
-      filledQuantity: 1,
-    });
-    expect(transport.mock.calls.map(([, init]) => init?.method ?? "GET")).toEqual([
-      "DELETE",
-      "GET",
-      "GET",
-    ]);
-  } finally {
-    await mcp.close();
-  }
-});
+  },
+);
 
 it("keeps a lost cancellation response unconfirmed and private before reading a subsequent fill", async () => {
   const transport = vi.fn<typeof fetch>().mockImplementation((_url, init) => {

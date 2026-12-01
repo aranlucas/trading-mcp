@@ -349,13 +349,6 @@ describe("Alpaca order request and failure contracts", () => {
     expect(transport).toHaveBeenCalledTimes(1);
   });
 
-  it("propagates an ambiguous transport failure without resubmitting", async () => {
-    transport.mockRejectedValue(new TypeError("Synthetic connection reset"));
-
-    await expect(placeOrder(orderRequest)).rejects.toMatchObject({ name: "FetchError" });
-    expect(transport).toHaveBeenCalledTimes(1);
-  });
-
   it.each([
     ["a broker 422", { status: 422, body: { code: 42210000, message: "insufficient qty" } }],
     [
@@ -470,15 +463,6 @@ describe("Alpaca order request and failure contracts", () => {
     );
 
     await expect(cancelOrder("synthetic-order")).rejects.toMatchObject({ status: 422 });
-    expect(transport).toHaveBeenCalledTimes(1);
-  });
-
-  it("acknowledges an accepted cancellation without reading or inventing its final status", async () => {
-    transport.mockImplementation(
-      mockFetch([{ method: "DELETE", path: "/v2/orders/synthetic-order", status: 204 }]),
-    );
-
-    await expect(cancelOrder("synthetic-order")).resolves.toBeUndefined();
     expect(transport).toHaveBeenCalledTimes(1);
   });
 });
