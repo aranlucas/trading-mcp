@@ -18,7 +18,7 @@ see [data contracts](docs/data-contracts.md#order-submission).
 
 ## Run locally
 
-Use the Node version in [`.nvmrc`](.nvmrc) and the pnpm version pinned in
+Use the Node version in [`.node-version`](.node-version) and the pnpm version pinned in
 [`package.json`](package.json).
 
 ```bash
