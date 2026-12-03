@@ -5,6 +5,8 @@ dist
 **/dist
 coverage
 **/coverage
+.e2e
+audit-evidence
 
 # Keep local credentials and repository metadata out of image layers.
 .git
