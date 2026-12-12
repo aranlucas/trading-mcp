@@ -58,6 +58,13 @@ reject; Finnhub, Polygon, and Finviz return `null`. `unified.getQuote` rejects w
 candidate. Its timeout bounds waiting, but does not abort underlying reads or
 losing candidates; retries can overlap timed-out work.
 
+The optional `quoteCache` expires entries after five seconds. If a refresh
+through `getCached` times out, the read rejects. Ordinary reads still miss,
+but `quoteCache.peek(key, { allowStale: true })` can inspect the last snapshot
+until replacement or eviction. Label that snapshot stale after expiry and
+preserve both `timestamp` and `retrievedAt`. The unified provider does not
+use this cache automatically.
+
 ## Consumer migration
 
 Normalized `Quote` previously required numeric fields and a timestamp even when
