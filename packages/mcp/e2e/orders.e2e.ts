@@ -11,8 +11,8 @@ const ResultSchema = z.object({
 
 test("submit once, reconcile by client order ID, request cancellation, then observe a fill over stdio", async () => {
   const transport = new StdioClientTransport({
-    command: "pnpm",
-    args: ["exec", "tsx", "e2e/broker-fixture.ts"],
+    command: process.execPath,
+    args: ["--import", "tsx", "e2e/broker-fixture.ts"],
     cwd: fileURLToPath(new URL("..", import.meta.url)),
     env: {
       PATH: process.env.PATH ?? "",

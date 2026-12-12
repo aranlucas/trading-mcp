@@ -5,6 +5,7 @@ import type { Quote, Bar, MarketStatus, NewsItem } from "../types/index.js";
 export const quoteCache = new LRUCache<string, Quote>({
   max: 500,
   ttl: 5 * 1000, // 5 seconds
+  noDeleteOnStaleGet: true,
 });
 
 // Bars/historical data cache: longer TTL since historical data doesn't change
