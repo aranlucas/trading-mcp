@@ -34,7 +34,7 @@ export function createBrokerTransport(): typeof fetch {
         limit_price: "100",
       });
       order = {
-        id: "fixture-order",
+        id: "00000000-0000-4000-8000-00000000f1f0",
         client_order_id: clientOrderId,
         ...body,
         status: "new",
@@ -54,7 +54,7 @@ export function createBrokerTransport(): typeof fetch {
       );
     }
 
-    assert.equal(url.pathname, "/v2/orders/fixture-order");
+    assert.equal(url.pathname, "/v2/orders/00000000-0000-4000-8000-00000000f1f0");
 
     if (init?.method === "DELETE") {
       canceled = true;

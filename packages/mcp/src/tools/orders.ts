@@ -8,7 +8,12 @@ import { alpaca as alpacaProvider, toPublicError } from "@trading/core";
 export type OrderDependencies = {
   alpaca: Pick<
     typeof alpacaProvider,
-    "cancelOrder" | "getOrder" | "getOrderByClientOrderId" | "getOrders" | "placeOrder"
+    | "cancelOrder"
+    | "getAccountMode"
+    | "getOrder"
+    | "getOrderByClientOrderId"
+    | "getOrders"
+    | "placeOrder"
   >;
 };
 
@@ -25,25 +30,26 @@ export function registerOrderTools(
     {
       title: "Place Order",
       description:
-        "Place a buy or sell order for a stock. Every order carries a clientOrderId (generated when omitted). If the result is submit_unconfirmed, the order may exist: check get_order_by_client_id before retrying, and retry only with the same clientOrderId.",
+        "Place a buy or sell order for a stock. Results include accountMode (paper or live). Orders above the configured per-order share and dollar limits are refused before submission. Every order carries a clientOrderId (generated when omitted). If the result is submit_unconfirmed, the order may exist: check get_order_by_client_id before retrying, and retry only with the same clientOrderId.",
       inputSchema: {
         symbol: z.string().describe("Stock ticker symbol"),
         side: z.enum(["buy", "sell"]).describe("Order side"),
         quantity: z.number().positive().describe("Number of shares"),
         type: z
           .enum(["market", "limit", "stop", "stop_limit"])
-          .default("market")
-          .describe("Order type"),
+          .describe(
+            "Order type. Required: an order without a type is never sent as a market order",
+          ),
         limitPrice: z
           .number()
           .positive()
           .optional()
-          .describe("Limit price (required for limit/stop_limit)"),
+          .describe("Limit price: required for limit/stop_limit, rejected for other types"),
         stopPrice: z
           .number()
           .positive()
           .optional()
-          .describe("Stop price (required for stop/stop_limit)"),
+          .describe("Stop price: required for stop/stop_limit, rejected for other types"),
         timeInForce: z.enum(["day", "gtc", "ioc", "fok"]).default("day").describe("Time in force"),
         clientOrderId: alpacaProvider.ClientOrderIdSchema.optional().describe(
           "Unique ID for this order (letters, digits, . _ : -; max 128). Reuse it when retrying: the broker rejects a duplicate ID, so a retry cannot create a second order. Generated when omitted.",
@@ -60,29 +66,7 @@ export function registerOrderTools(
       timeInForce,
       clientOrderId: requestedClientOrderId,
     }) => {
-      if ((type === "limit" || type === "stop_limit") && !limitPrice) {
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: "Error: limit_price required for limit orders",
-            },
-          ],
-          isError: true,
-        };
-      }
-
-      if ((type === "stop" || type === "stop_limit") && !stopPrice) {
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: "Error: stop_price required for stop orders",
-            },
-          ],
-          isError: true,
-        };
-      }
+      const accountMode = alpaca.getAccountMode();
 
       // Resolve the ID before submitting so it can be reported even when the outcome is unknown.
       const clientOrderId = requestedClientOrderId ?? crypto.randomUUID();
@@ -100,9 +84,12 @@ export function registerOrderTools(
         });
 
         return {
-          content: [{ type: "text" as const, text: JSON.stringify(order, null, 2) }],
+          content: [
+            { type: "text" as const, text: JSON.stringify({ accountMode, ...order }, null, 2) },
+          ],
         };
       } catch (error) {
+        // Core validation and order limits surface here as definite rejections with their reason.
         const failure = alpacaProvider.describeOrderSubmissionFailure(error);
 
         return {
@@ -110,6 +97,7 @@ export function registerOrderTools(
             {
               type: "text" as const,
               text: JSON.stringify({
+                accountMode,
                 clientOrderId,
                 ...failure,
                 message:
@@ -141,7 +129,12 @@ export function registerOrderTools(
         const order = await alpaca.getOrderByClientOrderId(clientOrderId);
 
         return {
-          content: [{ type: "text" as const, text: JSON.stringify(order, null, 2) }],
+          content: [
+            {
+              type: "text" as const,
+              text: JSON.stringify({ accountMode: alpaca.getAccountMode(), ...order }, null, 2),
+            },
+          ],
         };
       } catch (error) {
         return toolError(error);
@@ -155,7 +148,7 @@ export function registerOrderTools(
       title: "Get Order",
       description: "Get the status of an order by ID",
       inputSchema: {
-        orderId: z.string().describe("Order ID"),
+        orderId: alpacaProvider.OrderIdSchema.describe("Order ID (a UUID)"),
       },
       annotations: { readOnlyHint: true },
     },
@@ -164,7 +157,12 @@ export function registerOrderTools(
         const order = await alpaca.getOrder(orderId);
 
         return {
-          content: [{ type: "text" as const, text: JSON.stringify(order, null, 2) }],
+          content: [
+            {
+              type: "text" as const,
+              text: JSON.stringify({ accountMode: alpaca.getAccountMode(), ...order }, null, 2),
+            },
+          ],
         };
       } catch (error) {
         return toolError(error);
@@ -187,7 +185,12 @@ export function registerOrderTools(
         const orders = await alpaca.getOrders(status);
 
         return {
-          content: [{ type: "text" as const, text: JSON.stringify(orders, null, 2) }],
+          content: [
+            {
+              type: "text" as const,
+              text: JSON.stringify({ accountMode: alpaca.getAccountMode(), orders }, null, 2),
+            },
+          ],
         };
       } catch (error) {
         return toolError(error);
@@ -202,10 +205,12 @@ export function registerOrderTools(
       description:
         "Request cancellation of an open order. Acceptance does not confirm cancellation; use get_order to check broker status. The order may still fill.",
       inputSchema: {
-        orderId: z.string().describe("Order ID to cancel"),
+        orderId: alpacaProvider.OrderIdSchema.describe("Order ID to cancel (a UUID)"),
       },
     },
     async ({ orderId }) => {
+      const accountMode = alpaca.getAccountMode();
+
       try {
         await alpaca.cancelOrder(orderId);
 
@@ -214,6 +219,7 @@ export function registerOrderTools(
             {
               type: "text" as const,
               text: JSON.stringify({
+                accountMode,
                 orderId,
                 status: "cancel_requested",
                 message:
@@ -228,6 +234,7 @@ export function registerOrderTools(
             {
               type: "text" as const,
               text: JSON.stringify({
+                accountMode,
                 orderId,
                 status: "cancel_request_unconfirmed",
                 error: toPublicError(error),

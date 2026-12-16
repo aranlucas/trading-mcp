@@ -10,11 +10,13 @@ API, backed by a shared TypeScript core.
 </p>
 
 This is research infrastructure, not investment advice. Data can be delayed or
-unavailable. Order tools can reach a real brokerage account when configured;
-keep paper trading enabled until an explicit, separately reviewed safety policy
-exists. There is no preview/execute policy yet. Order submissions carry a
-client order ID so an ambiguous result can be reconciled rather than replayed;
-see [data contracts](docs/data-contracts.md#order-submission).
+unavailable. Order tools can reach a real brokerage account only after two
+explicit opt-ins (see [live trading](#live-trading)); keep paper trading
+enabled until an explicit, separately reviewed safety policy exists. There is
+no preview/execute policy yet. Every order is checked against per-order share
+and dollar caps before it is sent, and submissions carry a client order ID so
+an ambiguous result can be reconciled rather than replayed; see
+[data contracts](docs/data-contracts.md#order-submission).
 
 ## Run locally
 
@@ -29,9 +31,9 @@ pnpm build
 Export the variables you need from [`.env.example`](.env.example) into the
 process environment before starting a server; entrypoints do not load a `.env`
 file automatically. Alpaca credentials are required for MCP quotes, technicals,
-portfolio and orders, and for Alpaca-backed REST screening. `ALPACA_PAPER`
-defaults to paper mode unless set to the exact string `false`. Keep credentials
-out of source control.
+portfolio and orders, and for Alpaca-backed REST screening. The paper account
+is the default; see [live trading](#live-trading) for the two-step opt-in. Keep
+credentials out of source control.
 
 REST screening defaults to keyless Yahoo data; set `SCREENER_PROVIDER=alpaca` to
 use Alpaca. REST quote routes always use Yahoo. Polygon, Finnhub and FRED keys
@@ -56,9 +58,35 @@ Client bearer tokens, OAuth scopes, discovery, and account linking are outside
 this transport's contract. If Alpaca keys are missing or rejected, update the
 child environment and restart the process. Keyless tools can still run. The
 separate HTTP service exposes the screener REST API without application-level
-authentication.
-Keep stdout reserved for the MCP protocol; see the current logging limitation
-in [architecture](ARCHITECTURE.md#runtime-boundaries).
+authentication; browsers on other origins can read it only when listed in
+`CORS_ALLOWED_ORIGINS` (comma-separated), and it allows same-origin only by default.
+Stdout is reserved for the MCP protocol: the entrypoint routes console output to
+stderr before loading other modules; see [architecture](ARCHITECTURE.md#runtime-boundaries).
+
+## Live trading
+
+Broker calls use the paper account unless both of these are set:
+
+- `ALPACA_PAPER=false` (the exact string)
+- `ALPACA_LIVE_TRADING_CONFIRM=yes` (the exact string)
+
+Either one alone keeps the paper account and prints a warning on stderr; live
+keys are then rejected by the paper endpoint, so no live order can be sent.
+Account, portfolio, position and order tool results include `accountMode`
+(`paper` or `live`).
+
+Every order, in either mode, must stay within per-order caps that core
+`placeOrder` enforces before contacting the broker:
+
+| Variable                    | Default | Meaning                                    |
+| --------------------------- | ------- | ------------------------------------------ |
+| `ALPACA_MAX_ORDER_QTY`      | `100`   | Most shares one order may request          |
+| `ALPACA_MAX_ORDER_NOTIONAL` | `1000`  | Largest estimated value of one order (USD) |
+
+Invalid values fall back to the defaults with a stderr warning. The caps apply
+to buys and sells, so closing a larger position takes several orders or a
+higher cap. See [data contracts](docs/data-contracts.md#order-limits) for how an
+order's value is estimated.
 
 ## API and design
 
@@ -66,6 +94,7 @@ The REST app is mounted at `/api`:
 
 - `/api/` is a status check with no external calls.
 - `/api/health` probes providers over the network; it is not an offline liveness check.
+  Each server instance reuses a result for up to 30 seconds.
 - `/api/openapi.json` describes quote, screening and signal routes.
 
 Read [data contracts](docs/data-contracts.md) before consuming quotes, indicators,

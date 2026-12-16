@@ -1,9 +1,11 @@
 // Yahoo Finance provider - FREE, no API key needed
 
+import { format, inspect, type InspectOptions } from "node:util";
 import YahooFinance from "yahoo-finance2";
 import { YahooQuoteSchema } from "../schemas/index.js";
 import type { Quote } from "../types/index.js";
 import { parseQuote, quoteChange, QuoteSchema } from "../lib/quote.js";
+import { providerLogger } from "../lib/logger.js";
 
 type StockScreenQuery = {
   minPrice?: number;
@@ -12,9 +14,26 @@ type StockScreenQuery = {
   sector?: string;
 };
 
+const yahooLog = providerLogger.child({ provider: "yahoo" });
+
+// yahoo-finance2 sends info and dir output to console.log and console.dir (stdout) by default, and
+// validation dumps go through info whenever stdout is not a TTY, as under MCP stdio. Route every level
+// through the shared stderr logger so library diagnostics cannot corrupt protocol frames.
+const stderrLogger = {
+  info: (...args: Parameters<typeof format>) => yahooLog.info(format(...args)),
+  warn: (...args: Parameters<typeof format>) => yahooLog.warn(format(...args)),
+  error: (...args: Parameters<typeof format>) => yahooLog.error(format(...args)),
+  debug: (...args: Parameters<typeof format>) => yahooLog.debug(format(...args)),
+  dir: (value: Parameters<typeof inspect>[0], options?: InspectOptions) =>
+    yahooLog.info(inspect(value, { ...options, colors: false })),
+};
+
 // Instantiate the client (required in v3)
 export const yahooFinance = new YahooFinance({
   suppressNotices: ["yahooSurvey"],
+  logger: stderrLogger,
+  // After a validation failure the library would otherwise query npm for a newer version.
+  versionCheck: false,
 });
 
 const YahooSnapshotSchema = YahooQuoteSchema.extend({

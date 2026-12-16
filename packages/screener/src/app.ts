@@ -10,7 +10,14 @@ export const app = new OpenAPIHono().basePath("/api");
 
 app.use("*", secureHeaders());
 
-app.use("*", cors());
+// The API has no authentication, so browsers on other origins may read it only when they are listed in
+// CORS_ALLOWED_ORIGINS (comma-separated, e.g. "https://app.example.com"). Unset means same-origin only.
+const allowedOrigins = (process.env.CORS_ALLOWED_ORIGINS ?? "")
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter((origin) => origin !== "");
+
+app.use("*", cors({ origin: allowedOrigins }));
 
 app.onError((err, c) => {
   if (err instanceof HTTPException && err.status === 400) {

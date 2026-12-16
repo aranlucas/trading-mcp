@@ -57,27 +57,35 @@ test("submit once, reconcile by client order ID, request cancellation, then obse
         clientOrderId: "e2e-journey-1",
       }),
     ).toMatchObject({
-      id: "fixture-order",
+      id: "00000000-0000-4000-8000-00000000f1f0",
       clientOrderId: "e2e-journey-1",
       quantity: 2,
       status: "new",
     });
     expect(await call("get_order_by_client_id", { clientOrderId: "e2e-journey-1" })).toMatchObject({
-      id: "fixture-order",
+      id: "00000000-0000-4000-8000-00000000f1f0",
       status: "new",
     });
-    expect(await call("get_order", { orderId: "fixture-order" })).toMatchObject({
+    expect(
+      await call("get_order", { orderId: "00000000-0000-4000-8000-00000000f1f0" }),
+    ).toMatchObject({
       status: "new",
       filledQuantity: 0,
     });
-    expect(await call("cancel_order", { orderId: "fixture-order" })).toMatchObject({
+    expect(
+      await call("cancel_order", { orderId: "00000000-0000-4000-8000-00000000f1f0" }),
+    ).toMatchObject({
       status: "cancel_requested",
     });
-    expect(await call("get_order", { orderId: "fixture-order" })).toMatchObject({
+    expect(
+      await call("get_order", { orderId: "00000000-0000-4000-8000-00000000f1f0" }),
+    ).toMatchObject({
       status: "pending_cancel",
       filledQuantity: 0,
     });
-    expect(await call("get_order", { orderId: "fixture-order" })).toMatchObject({
+    expect(
+      await call("get_order", { orderId: "00000000-0000-4000-8000-00000000f1f0" }),
+    ).toMatchObject({
       status: "filled",
       filledQuantity: 2,
     });

@@ -118,6 +118,14 @@ and [order lifecycle](https://docs.alpaca.markets/us/docs/orders-at-alpaca#order
 
 ## Order submission
 
+MCP `place_order` requires an explicit `type`; a request without one is
+rejected, never sent as a market order. Prices must match the type: `limitPrice`
+is required for `limit` and `stop_limit` and rejected for other types, and
+`stopPrice` is required for `stop` and `stop_limit` and rejected for other
+types. `get_order` and `cancel_order` accept only UUID order IDs, which is the
+format Alpaca issues, so an ID such as `.` cannot address another endpoint.
+Core `getOrder` and `cancelOrder` apply the same check.
+
 Every `alpaca.placeOrder` request sends a `client_order_id`: the caller's
 (1–128 characters of letters, digits, `.`, `_`, `:` or `-`) or a generated
 UUID. The returned `Order` carries it as `clientOrderId`. Alpaca rejects a
@@ -128,10 +136,10 @@ once per call; it never retries.
 Failures return `isError: true` and a JSON payload containing `clientOrderId`,
 a sanitized `error`, a `message`, and one of these statuses:
 
-| `status`             | Cause                                                                                          | Meaning                                                             |
-| -------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| `submit_rejected`    | Local validation, missing Alpaca keys, or a broker 4xx (including a duplicate client order ID) | No order was created by this call; the error explains the rejection |
-| `submit_unconfirmed` | Transport failure, timeout, 5xx, or anything unclassified                                      | The order may exist; details are not exposed                        |
+| `status`             | Cause                                                                                                          | Meaning                                                             |
+| -------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `submit_rejected`    | Local validation, an order limit, missing Alpaca keys, or a broker 4xx (including a duplicate client order ID) | No order was created by this call; the error explains the rejection |
+| `submit_unconfirmed` | Transport failure, timeout, 5xx, or anything unclassified                                                      | The order may exist; details are not exposed                        |
 
 After `submit_unconfirmed`, call `get_order_by_client_id`
 (`alpaca.getOrderByClientOrderId`) before anything else. It returns the order,
@@ -141,6 +149,30 @@ their own `client_order_id`, because a generated one is not returned when
 `placeOrder` throws; use `alpaca.describeOrderSubmissionFailure` to classify
 the thrown value. This provides idempotent submission, not an order preview or
 trading policy.
+
+Order tool results and failure payloads carry `accountMode` (`paper` or
+`live`). Account and portfolio results add it as a field; `list_orders` returns
+`{ accountMode, orders }` and `get_positions` returns `{ accountMode, positions }`
+instead of a bare array.
+
+### Order limits
+
+`alpaca.placeOrder` refuses an order before contacting the broker when its
+quantity exceeds `ALPACA_MAX_ORDER_QTY` (default 100) or its estimated value
+exceeds `ALPACA_MAX_ORDER_NOTIONAL` (default $1,000). The refusal is an
+`OrderLimitError` (status 422, code `ORDER_LIMIT`) and MCP reports it as
+`submit_rejected`. The value is quantity times a per-share price:
+
+| Order                       | Price used                                                     |
+| --------------------------- | -------------------------------------------------------------- |
+| Buy `limit` or `stop_limit` | The limit price, which a buy never fills above                 |
+| Any other order             | The latest trade, or a higher limit or stop price on the order |
+
+So a market order, or a sell limit priced below the market, is valued at the
+latest trade from Alpaca market data. That is an estimate: the fill can differ,
+for example when the market opens after a gap. If no latest trade price is
+available the order is refused rather than sent unchecked. Use a buy limit
+order when its value must be bounded exactly.
 
 ## History, indicators and broker amounts
 

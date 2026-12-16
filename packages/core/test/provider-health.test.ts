@@ -50,3 +50,42 @@ describe("provider availability health", () => {
     expect(fredRead).not.toHaveBeenCalled();
   });
 });
+
+function stubProbes() {
+  const probe = vi
+    .spyOn(yahoo, "getQuoteNormalized")
+    .mockResolvedValue(normalizeYahooQuote({ symbol: "AAPL", regularMarketPrice: 100 }));
+
+  vi.spyOn(finviz, "getQuote").mockResolvedValue(null);
+  vi.spyOn(finnhubProvider, "isConfigured").mockReturnValue(false);
+  vi.spyOn(polygon, "isConfigured").mockReturnValue(false);
+  vi.spyOn(fred, "isConfigured").mockReturnValue(false);
+
+  return probe;
+}
+
+describe("provider health caching", () => {
+  it("shares one probe between concurrent callers and reuses its result", async () => {
+    const probe = stubProbes();
+    const unified = createUnified();
+
+    const [first, second] = await Promise.all([unified.healthCheck(), unified.healthCheck()]);
+
+    expect(second).toBe(first);
+    expect(await unified.healthCheck()).toBe(first);
+    expect(probe).toHaveBeenCalledOnce();
+  });
+
+  it("probes the providers again once the cached result expires", async () => {
+    const probe = stubProbes();
+    const unified = createUnified({ healthCacheTtlMs: 20 });
+
+    await unified.healthCheck();
+    await new Promise((resolve) => {
+      setTimeout(resolve, 60);
+    });
+    await unified.healthCheck();
+
+    expect(probe).toHaveBeenCalledTimes(2);
+  });
+});
