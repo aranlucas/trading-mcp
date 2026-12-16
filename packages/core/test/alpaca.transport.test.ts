@@ -600,4 +600,26 @@ describe("per-order limits", () => {
       expect(methods()).not.toContain("POST");
     },
   );
+
+  it("reports credentials rejected during the price check as credentials, not a retryable price gap", async () => {
+    transport.mockImplementation(
+      mockFetch([
+        {
+          method: "GET",
+          path: "/v2/stocks/TEST/trades/latest",
+          status: 401,
+          body: { message: "unauthorized." },
+        },
+        submitted,
+      ]),
+    );
+
+    const failure = await placeOrder({ ...limitOrder, type: "market", qty: 1 }).catch(
+      describeOrderSubmissionFailure,
+    );
+
+    expect(failure).toMatchObject({ status: "submit_rejected", error: { status: 401 } });
+    expect(JSON.stringify(failure)).toContain("Alpaca rejected the configured credentials");
+    expect(methods()).not.toContain("POST");
+  });
 });

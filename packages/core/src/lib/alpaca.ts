@@ -287,7 +287,8 @@ async function latestTradePrice(symbol: string): Promise<number> {
   try {
     price = await getAlpaca().marketData.getLatestPrice(symbol);
   } catch (error) {
-    if (error instanceof MissingAlpacaCredentialsError) {
+    // Missing or rejected credentials are not a pricing problem, and retrying cannot fix them.
+    if (error instanceof MissingAlpacaCredentialsError || error instanceof errors.AuthError) {
       throw error;
     }
 
