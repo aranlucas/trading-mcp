@@ -2,6 +2,7 @@ import { Alpaca } from "@alpacahq/alpaca-trade-api";
 import { mockFetch } from "@alpacahq/alpaca-trade-api/testing";
 import { z } from "zod";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { config } from "@/config.js";
 import {
   cancelOrder,
   client,
@@ -17,12 +18,20 @@ import {
   parseTimeframe,
   placeOrder,
 } from "@/lib/alpaca.js";
-import { NotFoundError, ProviderError, ValidationError, toPublicError } from "@/lib/errors.js";
+import {
+  NotFoundError,
+  OrderLimitError,
+  ProviderError,
+  ValidationError,
+  toPublicError,
+} from "@/lib/errors.js";
 
 const transport = vi.fn<ReturnType<typeof mockFetch>>();
 
+const orderId = "00000000-0000-4000-8000-000000000001";
+
 const wireOrder = {
-  id: "synthetic-order",
+  id: orderId,
   symbol: "TEST",
   side: "sell",
   type: "stop_limit",
@@ -37,7 +46,7 @@ const wireOrder = {
 const orderRequest = {
   client_order_id: "synthetic-client-order",
   symbol: "TEST",
-  side: "sell" as const,
+  side: "buy" as const,
   type: "stop_limit" as const,
   qty: 2.5,
   limit_price: 101.25,
@@ -252,12 +261,12 @@ describe("Alpaca financial response boundaries", () => {
   it("rejects malformed order prices through both retrieval and listing", async () => {
     transport.mockImplementation(
       mockFetch([
-        { path: "/v2/orders/synthetic-order", body: { ...wireOrder, limit_price: "101.25oops" } },
+        { path: `/v2/orders/${orderId}`, body: { ...wireOrder, limit_price: "101.25oops" } },
         { path: "/v2/orders", body: [{ ...wireOrder, limit_price: "101.25oops" }] },
       ]),
     );
 
-    await expect(getOrder("synthetic-order")).rejects.toBeInstanceOf(ProviderError);
+    await expect(getOrder(orderId)).rejects.toBeInstanceOf(ProviderError);
     await expect(getOrders()).rejects.toBeInstanceOf(ProviderError);
   });
 });
@@ -269,7 +278,7 @@ describe("Alpaca order request and failure contracts", () => {
     );
 
     expect(await placeOrder(orderRequest)).toMatchObject({
-      id: "synthetic-order",
+      id: orderId,
       clientOrderId: "synthetic-client-order",
       quantity: 2.5,
       filledQuantity: 1.25,
@@ -283,7 +292,7 @@ describe("Alpaca order request and failure contracts", () => {
       client_order_id: "synthetic-client-order",
       symbol: "TEST",
       qty: "2.5",
-      side: "sell",
+      side: "buy",
       type: "stop_limit",
       time_in_force: "day",
       limit_price: "101.25",
@@ -414,7 +423,7 @@ describe("Alpaca order request and failure contracts", () => {
     );
 
     expect(await getOrderByClientOrderId("synthetic-client-order")).toMatchObject({
-      id: "synthetic-order",
+      id: orderId,
       clientOrderId: "synthetic-client-order",
       status: "partially_filled",
     });
@@ -445,7 +454,7 @@ describe("Alpaca order request and failure contracts", () => {
     transport
       .mockResolvedValueOnce(Response.json({ message: "synthetic-unavailable" }, { status: 503 }))
       .mockResolvedValueOnce(new Response(null, { status: 204 }));
-    await expect(cancelOrder("synthetic-order")).rejects.toMatchObject({ status: 503 });
+    await expect(cancelOrder(orderId)).rejects.toMatchObject({ status: 503 });
     expect(transport).toHaveBeenCalledOnce();
     expect(transport.mock.calls[0]?.[1]?.method).toBe("DELETE");
   });
@@ -455,14 +464,162 @@ describe("Alpaca order request and failure contracts", () => {
       mockFetch([
         {
           method: "DELETE",
-          path: "/v2/orders/synthetic-order",
+          path: `/v2/orders/${orderId}`,
           status: 422,
           body: { code: 42210000, message: "Order cannot be canceled" },
         },
       ]),
     );
 
-    await expect(cancelOrder("synthetic-order")).rejects.toMatchObject({ status: 422 });
+    await expect(cancelOrder(orderId)).rejects.toMatchObject({ status: 422 });
     expect(transport).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([".", "..", "", "synthetic-order", "../account", `${orderId}/x`])(
+    "rejects order ID %j before it can address another endpoint",
+    async (invalid) => {
+      await expect(getOrder(invalid)).rejects.toBeInstanceOf(ValidationError);
+      await expect(cancelOrder(invalid)).rejects.toBeInstanceOf(ValidationError);
+      expect(transport).not.toHaveBeenCalled();
+    },
+  );
+});
+
+function latestTrade(price?: number) {
+  return {
+    method: "GET",
+    path: "/v2/stocks/TEST/trades/latest",
+    body: { symbol: "TEST", trade: { p: price, s: 1, t: "2026-01-05T15:00:00Z", c: [], i: 1 } },
+  };
+}
+
+function methods() {
+  return transport.mock.calls.map(([, init]) => init?.method ?? "GET");
+}
+
+describe("per-order limits", () => {
+  const configuredLimits = config.alpaca.orderLimits;
+
+  const limitOrder = {
+    client_order_id: "synthetic-client-order",
+    symbol: "TEST",
+    side: "buy" as const,
+    type: "limit" as const,
+    time_in_force: "day" as const,
+  };
+
+  const submitted = { method: "POST", path: "/v2/orders", body: wireOrder };
+
+  beforeEach(() => {
+    config.alpaca.orderLimits = { maxQuantity: 10, maxNotional: 500 };
+  });
+
+  afterEach(() => {
+    config.alpaca.orderLimits = configuredLimits;
+  });
+
+  it("refuses a quantity above the share limit without contacting Alpaca", async () => {
+    const refusal = placeOrder({ ...limitOrder, qty: 11, limit_price: 1 });
+
+    await expect(refusal).rejects.toBeInstanceOf(OrderLimitError);
+    await expect(refusal).rejects.toThrow(
+      "Quantity 11 exceeds the limit of 10 shares per order (ALPACA_MAX_ORDER_QTY).",
+    );
+    expect(transport).not.toHaveBeenCalled();
+  });
+
+  it("bounds a buy limit by its limit price without requesting market data", async () => {
+    transport.mockImplementation(mockFetch([submitted]));
+
+    await expect(placeOrder({ ...limitOrder, qty: 5, limit_price: 100.01 })).rejects.toThrow(
+      "Estimated order value $500.05 (5 shares at $100.01) exceeds the limit of $500 per order (ALPACA_MAX_ORDER_NOTIONAL).",
+    );
+    expect(transport).not.toHaveBeenCalled();
+
+    await placeOrder({ ...limitOrder, qty: 5, limit_price: 100 });
+    expect(methods()).toEqual(["POST"]);
+  });
+
+  it("values a market order at the latest trade before submitting it", async () => {
+    transport.mockImplementation(mockFetch([latestTrade(60), submitted]));
+    const marketOrder = { ...limitOrder, type: "market" as const };
+
+    await expect(placeOrder({ ...marketOrder, qty: 9 })).rejects.toBeInstanceOf(OrderLimitError);
+    expect(methods()).toEqual(["GET"]);
+
+    await placeOrder({ ...marketOrder, qty: 8 });
+    expect(methods()).toEqual(["GET", "GET", "POST"]);
+  });
+
+  it.each([
+    [
+      "a marketable sell limit at the latest trade, not its lower limit",
+      { side: "sell", type: "limit", limit_price: 1 },
+    ],
+    ["a market sell at the latest trade", { side: "sell", type: "market" }],
+    [
+      "a buy stop at its stop price when that is above the market",
+      { type: "stop", stop_price: 120 },
+    ],
+  ] as const)("values %s", async (_case, order) => {
+    transport.mockImplementation(
+      mockFetch([latestTrade(order.type === "stop" ? 10 : 120), submitted]),
+    );
+
+    await expect(placeOrder({ ...limitOrder, ...order, qty: 5 })).rejects.toThrow(
+      "Estimated order value $600.00 (5 shares at $120)",
+    );
+    expect(methods()).toEqual(["GET"]);
+  });
+
+  it.each([
+    [
+      "an unknown symbol",
+      {
+        method: "GET",
+        path: "/v2/stocks/TEST/trades/latest",
+        status: 404,
+        body: { message: "not found" },
+      },
+    ],
+    ["a trade without a price", latestTrade()],
+  ])(
+    "refuses a market order it cannot value after %s, as a definite rejection",
+    async (_case, route) => {
+      transport.mockImplementation(mockFetch([route, submitted]));
+
+      const failure = await placeOrder({ ...limitOrder, type: "market", qty: 1 }).catch(
+        describeOrderSubmissionFailure,
+      );
+
+      expect(failure).toMatchObject({
+        status: "submit_rejected",
+        error: { status: 422, code: "ORDER_LIMIT" },
+      });
+      expect(JSON.stringify(failure)).toContain("Could not get a latest trade price for TEST");
+      expect(methods()).not.toContain("POST");
+    },
+  );
+
+  it("reports credentials rejected during the price check as credentials, not a retryable price gap", async () => {
+    transport.mockImplementation(
+      mockFetch([
+        {
+          method: "GET",
+          path: "/v2/stocks/TEST/trades/latest",
+          status: 401,
+          body: { message: "unauthorized." },
+        },
+        submitted,
+      ]),
+    );
+
+    const failure = await placeOrder({ ...limitOrder, type: "market", qty: 1 }).catch(
+      describeOrderSubmissionFailure,
+    );
+
+    expect(failure).toMatchObject({ status: "submit_rejected", error: { status: 401 } });
+    expect(JSON.stringify(failure)).toContain("Alpaca rejected the configured credentials");
+    expect(methods()).not.toContain("POST");
   });
 });

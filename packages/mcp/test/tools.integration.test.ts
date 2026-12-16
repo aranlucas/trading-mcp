@@ -5,8 +5,11 @@ import { connectTestTools, ToolTextSchema } from "@test/mcp-test-client.js";
 import type { ToolDependencies } from "@/tools/index.js";
 import { registerAllTools } from "@/tools/index.js";
 
+const orderId = "00000000-0000-4000-8000-000000000001";
+
 const dependencies = {
   alpaca: {
+    getAccountMode: vi.fn<ToolDependencies["alpaca"]["getAccountMode"]>().mockReturnValue("paper"),
     getQuote: vi.fn<ToolDependencies["alpaca"]["getQuote"]>().mockResolvedValue({
       symbol: "AAPL",
       price: 175.5,
@@ -192,7 +195,7 @@ describe("MCP Tools Integration", () => {
   it.each([
     ["get_quote", { symbol: "AAPL" }, dependencies.alpaca.getQuote],
     ["get_account", {}, dependencies.alpaca.getAccount],
-    ["get_order", { orderId: "order-123" }, dependencies.alpaca.getOrder],
+    ["get_order", { orderId }, dependencies.alpaca.getOrder],
   ] as const)("sanitizes provider failures for %s over MCP", async (name, args, operation) => {
     operation.mockRejectedValueOnce(new Error("private broker credential"));
     const result = await registeredTools.get(name)!.handler(args);
@@ -253,47 +256,45 @@ describe("MCP Tools Integration", () => {
 
       const content = ToolTextSchema.parse(result);
 
-      const positions = z
-        .array(z.object({ symbol: z.string(), quantity: z.number() }))
+      const payload = z
+        .object({
+          accountMode: z.literal("paper"),
+          positions: z.array(z.object({ symbol: z.string(), quantity: z.number() })),
+        })
         .parse(JSON.parse(content));
 
-      expect(positions).toEqual([{ symbol: "AAPL", quantity: 100 }]);
+      expect(payload.positions).toEqual([{ symbol: "AAPL", quantity: 100 }]);
     });
   });
 
   describe("Order Tools", () => {
-    it("place_order should validate limit price for limit orders", async () => {
-      const tool = registeredTools.get("place_order");
+    it("place_order refuses a request without a type instead of defaulting to market", async () => {
+      const result = await registeredTools.get("place_order")!.handler({
+        symbol: "AAPL",
+        side: "buy",
+        quantity: 10,
+        limitPrice: 150,
+      });
 
-      const result = await tool!.handler({
+      expect(result.isError).toBe(true);
+      expect(dependencies.alpaca.placeOrder).not.toHaveBeenCalled();
+    });
+
+    it("labels order results with the account mode they came from", async () => {
+      dependencies.alpaca.getAccountMode.mockReturnValueOnce("live");
+
+      const result = await registeredTools.get("place_order")!.handler({
         symbol: "AAPL",
         side: "buy",
         quantity: 10,
         type: "limit",
-        timeInForce: "day",
-        // Missing limitPrice
+        limitPrice: 175,
       });
 
-      expect(result).toHaveProperty("isError", true);
-      const content = ToolTextSchema.parse(result);
-      expect(content).toContain("limit_price required");
-    });
-
-    it("place_order should validate stop price for stop orders", async () => {
-      const tool = registeredTools.get("place_order");
-
-      const result = await tool!.handler({
-        symbol: "AAPL",
-        side: "buy",
-        quantity: 10,
-        type: "stop",
-        timeInForce: "day",
-        // Missing stopPrice
+      expect(JSON.parse(ToolTextSchema.parse(result))).toMatchObject({
+        accountMode: "live",
+        id: "order-123",
       });
-
-      expect(result).toHaveProperty("isError", true);
-      const content = ToolTextSchema.parse(result);
-      expect(content).toContain("stop_price required");
     });
 
     it("place_order sends the caller's client order ID, or a generated one", async () => {
@@ -317,6 +318,7 @@ describe("MCP Tools Integration", () => {
           symbol: "AAPL",
           side: "buy",
           quantity: 10,
+          type: "market",
           clientOrderId: "client-123",
         });
 
@@ -342,6 +344,7 @@ describe("MCP Tools Integration", () => {
         symbol: "AAPL",
         side: "buy",
         quantity: 10,
+        type: "market",
       });
 
       expect(result.isError).toBe(true);
@@ -364,6 +367,7 @@ describe("MCP Tools Integration", () => {
         symbol: "AAPL",
         side: "buy",
         quantity: 10,
+        type: "market",
         clientOrderId: "has space",
       });
 
@@ -388,14 +392,14 @@ describe("MCP Tools Integration", () => {
 
     it("reports a timed-out cancel request as unconfirmed", async () => {
       dependencies.alpaca.cancelOrder.mockRejectedValueOnce(new TimeoutError(100));
-      const result = await registeredTools.get("cancel_order")!.handler({ orderId: "order-123" });
+      const result = await registeredTools.get("cancel_order")!.handler({ orderId });
       expect(result.isError).toBe(true);
       expect(JSON.parse(ToolTextSchema.parse(result))).toMatchObject({
-        orderId: "order-123",
+        orderId,
         status: "cancel_request_unconfirmed",
         error: { code: "TIMEOUT", message: "Request timed out" },
       });
-      expect(dependencies.alpaca.cancelOrder).toHaveBeenCalledExactlyOnceWith("order-123");
+      expect(dependencies.alpaca.cancelOrder).toHaveBeenCalledExactlyOnceWith(orderId);
       expect(dependencies.alpaca.getOrder).not.toHaveBeenCalled();
       expect(dependencies.alpaca.placeOrder).not.toHaveBeenCalled();
     });

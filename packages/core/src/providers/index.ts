@@ -23,6 +23,7 @@ import { polygon } from "./polygon.js";
 import { finnhubProvider as finnhub } from "./finnhub.js";
 import { fred } from "./fred.js";
 import { finviz } from "./finviz.js";
+import { LRUCache } from "lru-cache";
 import { withTimeout } from "../lib/timeout.js";
 import { ProviderError, toPublicError } from "../lib/errors.js";
 import { providerLogger } from "../lib/logger.js";
@@ -37,6 +38,7 @@ export type UnifiedOptions = {
   quoteRetries: number;
   quoteRetryMinDelayMs: number;
   metricsWindowMs: number;
+  healthCacheTtlMs: number;
 };
 
 const DEFAULT_UNIFIED_OPTIONS: UnifiedOptions = {
@@ -44,6 +46,7 @@ const DEFAULT_UNIFIED_OPTIONS: UnifiedOptions = {
   quoteRetries: 1,
   quoteRetryMinDelayMs: 125,
   metricsWindowMs: 5 * 60 * 1000,
+  healthCacheTtlMs: 30 * 1000,
 };
 
 type QuoteGetter = (symbol: string) => Promise<Quote>;
@@ -51,6 +54,13 @@ type QuoteGetter = (symbol: string) => Promise<Quote>;
 export function createUnified(options?: Partial<UnifiedOptions>) {
   const opt: UnifiedOptions = { ...DEFAULT_UNIFIED_OPTIONS, ...options };
   const metrics = createProviderMetrics({ windowMs: opt.metricsWindowMs });
+
+  const healthCache = new LRUCache<"health", ProviderHealthStatus>({
+    max: 1,
+    // lru-cache treats a zero TTL as "never expires", so keep at least one millisecond.
+    ttl: Math.max(1, opt.healthCacheTtlMs),
+    fetchMethod: () => probeProviderHealth(),
+  });
 
   const quoteProviders: Array<QuoteProvider> = [
     { name: "yahoo", get: (symbol) => yahoo.getQuoteNormalized(symbol) },
@@ -397,76 +407,82 @@ export function createUnified(options?: Partial<UnifiedOptions>) {
       };
     },
 
-    async healthCheck(): Promise<ProviderHealthStatus> {
-      const testSymbol = "AAPL";
-      const healthCheckTimeoutMs = 3000;
-
-      const check = async (fn: () => Promise<boolean>): Promise<ProviderHealth> => {
-        const start = Date.now();
-
-        try {
-          const available = await withTimeout(fn(), healthCheckTimeoutMs);
-
-          if (!available) {
-            return {
-              healthy: false,
-              latencyMs: Date.now() - start,
-              error: "Provider data unavailable",
-            };
-          }
-
-          return { healthy: true, latencyMs: Date.now() - start };
-        } catch (err) {
-          return {
-            healthy: false,
-            latencyMs: Date.now() - start,
-            error: toPublicError(err).message,
-          };
-        }
-      };
-
-      const [yahooHealth, polygonHealth, finnhubHealth, fredHealth, finvizHealth] =
-        await Promise.all([
-          check(async () => {
-            return Boolean(await yahoo.getQuoteNormalized(testSymbol));
-          }),
-          polygon.isConfigured()
-            ? check(async () => {
-                return Boolean(await polygon.getPreviousClose(testSymbol));
-              })
-            : Promise.resolve({ healthy: false, error: "Not configured" } satisfies ProviderHealth),
-          finnhub.isConfigured()
-            ? check(async () => {
-                return Boolean(await finnhub.getQuote(testSymbol));
-              })
-            : Promise.resolve({ healthy: false, error: "Not configured" } satisfies ProviderHealth),
-          fred.isConfigured()
-            ? check(async () => {
-                return (await fred.getSeries("SP500", 1)).length > 0;
-              })
-            : Promise.resolve({ healthy: false, error: "Not configured" } satisfies ProviderHealth),
-          check(async () => {
-            return Boolean(await finviz.getQuote(testSymbol));
-          }),
-        ]);
-
-      const providers = {
-        yahoo: yahooHealth,
-        polygon: polygonHealth,
-        finnhub: finnhubHealth,
-        fred: fredHealth,
-        finviz: finvizHealth,
-      };
-
-      const healthyCount = Object.values(providers).filter((p) => p.healthy).length;
-      const status = healthyCount >= 2 ? "healthy" : healthyCount >= 1 ? "degraded" : "unhealthy";
-
-      return {
-        status,
-        providers,
-        timestamp: new Date().toISOString(),
-      };
+    // Each probe spends provider quota (Polygon's free tier allows 5 requests a minute) and REST
+    // exposes it publicly, so reuse a result briefly and let concurrent callers share one probe.
+    healthCheck(): Promise<ProviderHealthStatus> {
+      return healthCache.forceFetch("health");
     },
+  };
+}
+
+// Probes every configured provider over the network; createUnified caches the result.
+async function probeProviderHealth(): Promise<ProviderHealthStatus> {
+  const testSymbol = "AAPL";
+  const healthCheckTimeoutMs = 3000;
+
+  const check = async (fn: () => Promise<boolean>): Promise<ProviderHealth> => {
+    const start = Date.now();
+
+    try {
+      const available = await withTimeout(fn(), healthCheckTimeoutMs);
+
+      if (!available) {
+        return {
+          healthy: false,
+          latencyMs: Date.now() - start,
+          error: "Provider data unavailable",
+        };
+      }
+
+      return { healthy: true, latencyMs: Date.now() - start };
+    } catch (err) {
+      return {
+        healthy: false,
+        latencyMs: Date.now() - start,
+        error: toPublicError(err).message,
+      };
+    }
+  };
+
+  const [yahooHealth, polygonHealth, finnhubHealth, fredHealth, finvizHealth] = await Promise.all([
+    check(async () => {
+      return Boolean(await yahoo.getQuoteNormalized(testSymbol));
+    }),
+    polygon.isConfigured()
+      ? check(async () => {
+          return Boolean(await polygon.getPreviousClose(testSymbol));
+        })
+      : Promise.resolve({ healthy: false, error: "Not configured" } satisfies ProviderHealth),
+    finnhub.isConfigured()
+      ? check(async () => {
+          return Boolean(await finnhub.getQuote(testSymbol));
+        })
+      : Promise.resolve({ healthy: false, error: "Not configured" } satisfies ProviderHealth),
+    fred.isConfigured()
+      ? check(async () => {
+          return (await fred.getSeries("SP500", 1)).length > 0;
+        })
+      : Promise.resolve({ healthy: false, error: "Not configured" } satisfies ProviderHealth),
+    check(async () => {
+      return Boolean(await finviz.getQuote(testSymbol));
+    }),
+  ]);
+
+  const providers = {
+    yahoo: yahooHealth,
+    polygon: polygonHealth,
+    finnhub: finnhubHealth,
+    fred: fredHealth,
+    finviz: finvizHealth,
+  };
+
+  const healthyCount = Object.values(providers).filter((p) => p.healthy).length;
+  const status = healthyCount >= 2 ? "healthy" : healthyCount >= 1 ? "degraded" : "unhealthy";
+
+  return {
+    status,
+    providers,
+    timestamp: new Date().toISOString(),
   };
 }
 

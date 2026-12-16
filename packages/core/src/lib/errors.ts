@@ -11,6 +11,8 @@ export { ProviderError } from "./provider-error.js";
 
 export { NotFoundError } from "./not-found-error.js";
 
+export { OrderLimitError } from "./order-limit-error.js";
+
 export type PublicError = {
   status: 400 | 401 | 403 | 404 | 409 | 422 | 429 | 500 | 502 | 503 | 504;
   code: string;
@@ -54,7 +56,7 @@ export function toPublicError(err: unknown): PublicError {
       status: 502,
       code: "PROVIDER_ERROR",
       message:
-        "Alpaca rejected the configured credentials. Check ALPACA_API_KEY, ALPACA_API_SECRET, and ALPACA_PAPER, then restart the server after changing them.",
+        "Alpaca rejected the configured credentials. Check ALPACA_API_KEY, ALPACA_API_SECRET, ALPACA_PAPER and ALPACA_LIVE_TRADING_CONFIRM, then restart the server after changing them.",
     };
   }
 

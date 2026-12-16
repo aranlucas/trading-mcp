@@ -6,6 +6,7 @@ import type { Quote, Position, Portfolio, Order, MarketStatus } from "../types/i
 import {
   AppError,
   NotFoundError,
+  OrderLimitError,
   ProviderError,
   ValidationError,
   toPublicError,
@@ -55,6 +56,13 @@ function getAlpaca(): Alpaca {
   });
 
   return alpacaClient;
+}
+
+export type AccountMode = "paper" | "live";
+
+/** The Alpaca account that broker calls reach. "live" requires both opt-ins described in config. */
+export function getAccountMode(): AccountMode {
+  return config.alpaca.paper ? "paper" : "live";
 }
 
 type AccountSummary = {
@@ -235,29 +243,110 @@ export const AlpacaOrderRequestSchema = z
     client_order_id: ClientOrderIdSchema.optional(),
   })
   .superRefine((val, ctx) => {
-    if ((val.type === "limit" || val.type === "stop_limit") && val.limit_price === undefined) {
+    // A price the type does not use is a contradiction, not a hint: reject it rather than forward it.
+    const usesLimitPrice = val.type === "limit" || val.type === "stop_limit";
+    const usesStopPrice = val.type === "stop" || val.type === "stop_limit";
+
+    if (usesLimitPrice !== (val.limit_price !== undefined)) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         path: ["limit_price"],
-        message: "limit_price is required for limit and stop_limit orders",
+        message: usesLimitPrice
+          ? "A limit price is required for limit and stop_limit orders"
+          : "A limit price is only allowed for limit and stop_limit orders",
       });
     }
 
-    if ((val.type === "stop" || val.type === "stop_limit") && val.stop_price === undefined) {
+    if (usesStopPrice !== (val.stop_price !== undefined)) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         path: ["stop_price"],
-        message: "stop_price is required for stop and stop_limit orders",
+        message: usesStopPrice
+          ? "A stop price is required for stop and stop_limit orders"
+          : "A stop price is only allowed for stop and stop_limit orders",
       });
     }
   });
+
+type OrderRequest = z.infer<typeof AlpacaOrderRequestSchema>;
+
+// Custom refinements name their field; built-in Zod messages need its path.
+function describeIssues(issues: z.ZodIssue[]): string {
+  return issues
+    .map((issue) =>
+      issue.code === "custom" ? issue.message : `${issue.path.join(".")}: ${issue.message}`,
+    )
+    .join("; ");
+}
+
+async function latestTradePrice(symbol: string): Promise<number> {
+  const unavailable = `Could not get a latest trade price for ${symbol} to check the order value limit, so the order was not submitted. Retry, or use a buy limit order: its limit price bounds its value.`;
+
+  let price: number | undefined;
+
+  try {
+    price = await getAlpaca().marketData.getLatestPrice(symbol);
+  } catch (error) {
+    // Missing or rejected credentials are not a pricing problem, and retrying cannot fix them.
+    if (error instanceof MissingAlpacaCredentialsError || error instanceof errors.AuthError) {
+      throw error;
+    }
+
+    throw new OrderLimitError(unavailable, { cause: error });
+  }
+
+  if (price === undefined || !(price > 0)) {
+    throw new OrderLimitError(unavailable);
+  }
+
+  return price;
+}
+
+// The highest per-share price this order can plausibly execute at.
+async function valuationPrice(order: OrderRequest): Promise<number> {
+  // A buy limit or stop-limit never fills above its limit price, so the limit bounds its value exactly.
+  if (order.side === "buy" && order.limit_price !== undefined) {
+    return order.limit_price;
+  }
+
+  // Market and stop orders have no price ceiling, and a sell limit can fill above its limit,
+  // so estimate from the latest trade, never below a price the order itself names.
+  const latest = await latestTradePrice(order.symbol);
+
+  return Math.max(latest, order.limit_price ?? 0, order.stop_price ?? 0);
+}
+
+// Enforced here rather than in a tool, so every caller that submits orders shares the same caps.
+async function enforceOrderLimits(order: OrderRequest): Promise<void> {
+  const { maxQuantity, maxNotional } = config.alpaca.orderLimits;
+
+  if (order.qty > maxQuantity) {
+    throw new OrderLimitError(
+      `Quantity ${order.qty} exceeds the limit of ${maxQuantity} shares per order (ALPACA_MAX_ORDER_QTY).`,
+    );
+  }
+
+  const price = await valuationPrice(order);
+  const value = order.qty * price;
+
+  if (value > maxNotional) {
+    throw new OrderLimitError(
+      `Estimated order value $${value.toFixed(2)} (${order.qty} shares at $${price}) exceeds the limit of $${maxNotional} per order (ALPACA_MAX_ORDER_NOTIONAL).`,
+    );
+  }
+}
 
 export async function placeOrder(params: z.input<typeof AlpacaOrderRequestSchema>): Promise<Order> {
   const parsed = AlpacaOrderRequestSchema.safeParse(params);
 
   if (!parsed.success) {
-    throw new ValidationError("Invalid order parameters", parsed.error.issues);
+    throw new ValidationError(
+      `Invalid order parameters: ${describeIssues(parsed.error.issues)}`,
+      parsed.error.issues,
+    );
   }
+
+  await enforceOrderLimits(parsed.data);
 
   // Always send an ID so an ambiguous failure can be reconciled; the SDK's submitAndWait does the same.
   const clientOrderId = parsed.data.client_order_id ?? crypto.randomUUID();
@@ -288,7 +377,11 @@ const BROKER_MESSAGE_LIMIT = 300;
 // Thrown JavaScript values are untrusted; only definite refusals expose a reason.
 // oxlint-disable-next-line anti-slop/no-unknown-parameters
 export function describeOrderSubmissionFailure(error: unknown): OrderSubmissionFailure {
-  if (error instanceof ValidationError || error instanceof MissingAlpacaCredentialsError) {
+  if (
+    error instanceof ValidationError ||
+    error instanceof OrderLimitError ||
+    error instanceof MissingAlpacaCredentialsError
+  ) {
     return { status: "submit_rejected", error: toPublicError(error) };
   }
 
@@ -332,9 +425,7 @@ type BrokerOrderFields = Pick<
   | "filledAt"
 > & { status?: string };
 
-type OrderFallback = z.infer<typeof AlpacaOrderRequestSchema>;
-
-export function mapOrder(raw: BrokerOrderFields, fallback?: OrderFallback): Order {
+export function mapOrder(raw: BrokerOrderFields, fallback?: OrderRequest): Order {
   return {
     id: raw.id ?? "",
     clientOrderId: raw.clientOrderId ?? fallback?.client_order_id,
@@ -359,8 +450,24 @@ export function mapOrder(raw: BrokerOrderFields, fallback?: OrderFallback): Orde
   };
 }
 
+// Alpaca order IDs are UUIDs. Anything else is refused before it reaches a URL: the SDK interpolates
+// the ID into /v2/orders/{id}, and "." would normalize to /v2/orders/ (".." to /v2/).
+export const OrderIdSchema = z.uuid();
+
+function parseOrderId(orderId: string): string {
+  const parsed = OrderIdSchema.safeParse(orderId);
+
+  if (!parsed.success) {
+    throw new ValidationError("Invalid order ID: expected a UUID", parsed.error.issues);
+  }
+
+  return parsed.data;
+}
+
 export async function getOrder(orderId: string): Promise<Order> {
-  const raw = await getAlpaca().trading.orders.getOrderByOrderID({ orderId });
+  const raw = await getAlpaca().trading.orders.getOrderByOrderID({
+    orderId: parseOrderId(orderId),
+  });
 
   return mapOrder(raw);
 }
@@ -388,7 +495,7 @@ export async function getOrderByClientOrderId(clientOrderId: string): Promise<Or
 
 /** Request cancellation. Resolution acknowledges acceptance, not a terminal order state. */
 export async function cancelOrder(orderId: string): Promise<void> {
-  await getAlpaca().trading.orders.deleteOrderByOrderID({ orderId });
+  await getAlpaca().trading.orders.deleteOrderByOrderID({ orderId: parseOrderId(orderId) });
 }
 
 export async function getOrders(status = "open"): Promise<Order[]> {

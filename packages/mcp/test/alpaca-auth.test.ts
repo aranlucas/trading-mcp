@@ -59,7 +59,7 @@ it.each(["ALPACA_API_KEY", "ALPACA_API_SECRET"])(
 it.each([
   [
     401,
-    "Alpaca rejected the configured credentials. Check ALPACA_API_KEY, ALPACA_API_SECRET, and ALPACA_PAPER, then restart the server after changing them.",
+    "Alpaca rejected the configured credentials. Check ALPACA_API_KEY, ALPACA_API_SECRET, ALPACA_PAPER and ALPACA_LIVE_TRADING_CONFIRM, then restart the server after changing them.",
   ],
   [
     403,
@@ -92,6 +92,7 @@ it("reports a local credential failure as a definite order rejection", async () 
     symbol: "TEST",
     side: "buy",
     quantity: 1,
+    type: "market",
   });
 
   expect(result.isError).toBe(true);

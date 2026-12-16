@@ -6,7 +6,10 @@ import { z } from "zod";
 import { alpaca as alpacaProvider } from "@trading/core";
 
 export type PortfolioDependencies = {
-  alpaca: Pick<typeof alpacaProvider, "getAccount" | "getPortfolio" | "getPositions">;
+  alpaca: Pick<
+    typeof alpacaProvider,
+    "getAccount" | "getAccountMode" | "getPortfolio" | "getPositions"
+  >;
 };
 
 const defaultDependencies: PortfolioDependencies = { alpaca: alpacaProvider };
@@ -30,7 +33,12 @@ export function registerPortfolioTools(
         const account = await alpaca.getAccount();
 
         return {
-          content: [{ type: "text" as const, text: JSON.stringify(account, null, 2) }],
+          content: [
+            {
+              type: "text" as const,
+              text: JSON.stringify({ accountMode: alpaca.getAccountMode(), ...account }, null, 2),
+            },
+          ],
         };
       } catch (error) {
         return toolError(error);
@@ -51,7 +59,12 @@ export function registerPortfolioTools(
         const portfolio = await alpaca.getPortfolio();
 
         return {
-          content: [{ type: "text" as const, text: JSON.stringify(portfolio, null, 2) }],
+          content: [
+            {
+              type: "text" as const,
+              text: JSON.stringify({ accountMode: alpaca.getAccountMode(), ...portfolio }, null, 2),
+            },
+          ],
         };
       } catch (error) {
         return toolError(error);
@@ -78,7 +91,12 @@ export function registerPortfolioTools(
         }
 
         return {
-          content: [{ type: "text" as const, text: JSON.stringify(positions, null, 2) }],
+          content: [
+            {
+              type: "text" as const,
+              text: JSON.stringify({ accountMode: alpaca.getAccountMode(), positions }, null, 2),
+            },
+          ],
         };
       } catch (error) {
         return toolError(error);

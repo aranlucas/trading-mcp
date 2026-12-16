@@ -26,7 +26,8 @@ warns at import time. `validateEnv()` exists in
 Changing environment variables after imports may not reconfigure clients.
 
 MCP stdout carries only protocol messages. Startup diagnostics and the shared
-Pino logger write to stderr. REST and generic MCP tool failures use
+Pino logger write to stderr, yahoo-finance2 logs through that logger, and the
+stdio entrypoint routes console output to stderr before loading other modules. REST and generic MCP tool failures use
 `toPublicError`; cancellation retains its specialized unconfirmed-state payload.
 Provider health checks require available data, not merely a resolved request.
 
@@ -39,10 +40,11 @@ These are proposed improvements, not implemented guarantees. The
   contracts, caching, timeouts and rate limiting before switching callers.
   Propagate cancellation to reads, prevent retries accumulating abandoned work,
   and evaluate provider scoring/circuit breaking against measured failures.
-- **Trading policy:** before journal automation or live execution, introduce
-  deterministic order previews (market hours, notional/quantity limits, symbol
-  policy, extended-hours limits), short-lived preview IDs with exact parameter
-  matching and a durable audit/reconciliation trail. Submissions already carry
+- **Trading policy:** live trading already requires two explicit opt-ins, and
+  core `placeOrder` enforces per-order quantity and notional caps. Before
+  journal automation or live execution, introduce deterministic order previews
+  (market hours, symbol policy, extended-hours limits), short-lived preview IDs
+  with exact parameter matching and a durable audit/reconciliation trail. Submissions already carry
   client order IDs, so a preview ID can map to exactly one broker order. Cancellation
   acknowledgment alone cannot prove exposure is gone.
 - **Startup and errors:** validate configuration once at each composition root;
