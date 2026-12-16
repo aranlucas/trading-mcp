@@ -43,14 +43,14 @@
   },
   "dependencies": {
     "@hono/node-server": "2.1.13",
-    "@hono/zod-openapi": "1.6.3",
+    "@hono/zod-openapi": "1.6.4",
     "@trading/core": "workspace:*",
-    "hono": "4.13.27",
+    "hono": "5.0.2",
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^26.6.5",
-    "tsx": "^4.23.15",
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16",
     "typescript": "^7.0.2"
   }
 }
