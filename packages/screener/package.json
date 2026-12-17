@@ -45,7 +45,7 @@
     "@hono/node-server": "2.1.13",
     "@hono/zod-openapi": "1.6.4",
     "@trading/core": "workspace:*",
-    "hono": "5.0.2",
+    "hono": "5.0.3",
     "zod": "4.6.7"
   },
   "devDependencies": {
