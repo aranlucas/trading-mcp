@@ -214,14 +214,18 @@ export const finviz = {
         const cells = [...row.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)];
         const companyCell = cells[2]?.[1]?.replaceAll(/<[^>]+>/g, "").trim() ?? "";
 
+        // Values that are missing or unreadable stay undefined rather than becoming zero.
         const changeMatch = row.match(/([+-]?\d+\.?\d*)%/);
-        const changePercent = changeMatch?.[1] ? parseFloat(changeMatch[1]) : 0;
+        const changePercent = changeMatch?.[1] ? parseFloat(changeMatch[1]) : undefined;
 
         const priceMatch = row.match(/is-(?:positive|negative)">([0-9.]+)</);
-        const price = priceMatch?.[1] ? parseFloat(priceMatch[1]) : 0;
+        const price = priceMatch?.[1] ? parseFloat(priceMatch[1]) : undefined;
 
         const volumeMatch = row.match(/([0-9,]+)<\/a><\/td>\s*$/);
-        const volume = volumeMatch?.[1] ? parseInt(volumeMatch[1].replaceAll(",", ""), 10) : 0;
+
+        const volume = volumeMatch?.[1]
+          ? parseInt(volumeMatch[1].replaceAll(",", ""), 10)
+          : undefined;
 
         const mcMatch = row.match(/>([0-9.]+[BMK])</);
         const marketCap = mcMatch?.[1] ?? "";

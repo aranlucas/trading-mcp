@@ -206,7 +206,8 @@ interest. Contracts that traded with zero open interest have no such ratio, so
 `volOIRatio`. Contracts with unreported open interest appear in neither.
 `get_options_summary` returns `null` for a put/call ratio when the chain has
 no call volume or open interest to divide by. `get_gainers` and `get_losers` omit
-a price, change or volume that Polygon did not report.
+a price, change or volume that Polygon did not report, and every Finviz-backed
+screen omits one that could not be read from the page.
 
 Portfolio, position and order normalization rejects malformed money/quantity
 strings as provider errors. Missing optional broker fields retain their
