@@ -58,8 +58,8 @@ function needsTechnicals(criteria: ScanCriteria): boolean {
   return (
     criteria.minRsi !== undefined ||
     criteria.maxRsi !== undefined ||
-    criteria.aboveSma20 === true ||
-    criteria.aboveSma50 === true
+    criteria.aboveSma20 !== undefined ||
+    criteria.aboveSma50 !== undefined
   );
 }
 
@@ -68,11 +68,12 @@ function matchesTechnicals(values: ScanTechnicals, criteria: ScanCriteria): bool
     return false;
   }
 
-  if (criteria.aboveSma20 && values.aboveSma20 !== true) {
+  // Unknown averages match neither true nor false.
+  if (criteria.aboveSma20 !== undefined && values.aboveSma20 !== criteria.aboveSma20) {
     return false;
   }
 
-  if (criteria.aboveSma50 && values.aboveSma50 !== true) {
+  if (criteria.aboveSma50 !== undefined && values.aboveSma50 !== criteria.aboveSma50) {
     return false;
   }
 

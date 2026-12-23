@@ -14,7 +14,7 @@ before starting, honor its STOP conditions, and update your row when done.
 | [002](002-yahoo-logger-stderr.md)               | Keep yahoo-finance2 diagnostics off the MCP stdout channel                 | P1       | S      | —          | DONE (review fixes PR)    |
 | [003](003-reject-contradictory-order-prices.md) | Reject order requests whose price fields contradict their type             | P2       | S      | 001        | DONE (review fixes PR)    |
 | [004](004-cache-deep-health-check.md)           | Stop the public deep health check from spending provider quota per request | P2       | S      | —          | DONE (review fixes PR)    |
-| [005](005-sma-false-filter.md)                  | Make `aboveSma20/50: false` filter instead of being ignored                | P2       | S      | —          | TODO                      |
+| [005](005-sma-false-filter.md)                  | Make `aboveSma20/50: false` filter instead of being ignored                | P2       | S      | —          | DONE                      |
 
 Status values: TODO | IN PROGRESS | DONE | BLOCKED (with one-line reason) | REJECTED (with one-line rationale)
 

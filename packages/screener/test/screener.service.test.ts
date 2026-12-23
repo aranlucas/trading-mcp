@@ -84,6 +84,11 @@ function generateBarsForSmaAlignment(
   return bars;
 }
 
+// Bars whose average is exactly the given close.
+function closesAt(close: number, periods: number): Bar[] {
+  return generateBarsForSmaAlignment(true, true, periods).map((bar) => ({ ...bar, c: close }));
+}
+
 // Mock data for different scenarios
 const mockSnapshots = new Map<string, Quote>([
   [
@@ -269,6 +274,29 @@ describe("ScreenerService", () => {
     expect(await screener.scan(scan)).toEqual([]);
     expect(await screener.scan(scan)).toMatchObject([{ symbol: "AAPL" }]);
   });
+
+  it.each([
+    { criterion: "aboveSma20", tooShort: 19, enough: 20 },
+    { criterion: "aboveSma50", tooShort: 49, enough: 50 },
+  ])(
+    "selects symbols at or below the average for $criterion: false, and excludes unknown averages",
+    async ({ criterion, tooShort, enough }) => {
+      // AAPL trades at 175.5.
+      const symbolsFor = async (bars: Bar[], wanted: boolean) => {
+        alpaca.getBars.mockResolvedValue(bars);
+        const results = await screener.scan({ symbols: ["AAPL"], [criterion]: wanted });
+
+        return results.map((result) => result.symbol);
+      };
+
+      expect(await symbolsFor(closesAt(200, enough), false)).toEqual(["AAPL"]);
+      expect(await symbolsFor(closesAt(175.5, enough), false)).toEqual(["AAPL"]);
+      expect(await symbolsFor(closesAt(100, enough), false)).toEqual([]);
+      expect(await symbolsFor(closesAt(200, tooShort), false)).toEqual([]);
+      expect(await symbolsFor(closesAt(200, enough), true)).toEqual([]);
+      expect(await symbolsFor(closesAt(100, enough), true)).toEqual(["AAPL"]);
+    },
+  );
 
   it("honors zero maximum RSI and price thresholds", async () => {
     vi.mocked(alpaca.getBars).mockResolvedValue(generateBarsForSmaAlignment(true, true));

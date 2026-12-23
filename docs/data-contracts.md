@@ -87,7 +87,9 @@ function volumeLabel(quote: Quote): string {
 `ScreenerService.scan` returns nullable `volume`, `change`, and `changePercent`.
 A requested minimum volume excludes unknown volume, including when the minimum
 is zero; an actual zero meets a zero minimum. Technical filters exclude symbols
-with unavailable required history. Quote-only scans do not request that history.
+with unavailable required history. `aboveSma20`/`aboveSma50: false` selects
+symbols at or below the average; unknown averages are excluded. Quote-only scans
+do not request that history.
 `getMovers` requires a known change percentage, prefers calculation from a valid
 previous close, and otherwise uses the reported percentage. Absolute change may
 still be unavailable. REST documents these fields at `/api/openapi.json`.
