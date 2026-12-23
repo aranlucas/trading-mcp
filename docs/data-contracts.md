@@ -192,6 +192,10 @@ SMA200 and MACD. Signals skip unavailable indicators. Yahoo screening counts
 observations rather than calendar days; newly listed or suspended symbols can
 return fewer than requested.
 
+MCP `get_options_summary` returns `null` for a put/call ratio when the chain has
+no call volume or open interest to divide by. `get_gainers` and `get_losers` omit
+a price, change or volume that Polygon did not report.
+
 Portfolio, position and order normalization rejects malformed money/quantity
 strings as provider errors. Missing optional broker fields retain their
 fallbacks; valid fractional and signed amounts are preserved. Domain numbers

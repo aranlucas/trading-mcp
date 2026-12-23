@@ -343,9 +343,11 @@ export function registerOptionsTools(
           nearestExpiration: options.expirationDates?.[0] ?? null,
           putCallRatio: {
             byVolume:
-              totalCallVolume > 0 ? Math.round((totalPutVolume / totalCallVolume) * 100) / 100 : 0,
+              totalCallVolume > 0
+                ? Math.round((totalPutVolume / totalCallVolume) * 100) / 100
+                : null,
             byOpenInterest:
-              totalCallOI > 0 ? Math.round((totalPutOI / totalCallOI) * 100) / 100 : 0,
+              totalCallOI > 0 ? Math.round((totalPutOI / totalCallOI) * 100) / 100 : null,
           },
           volume: {
             calls: totalCallVolume,

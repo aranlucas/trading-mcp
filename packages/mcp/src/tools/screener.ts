@@ -71,10 +71,10 @@ export function registerScreenerTools(
             results.push(
               ...pgGainers.slice(0, limit).map((t: PolygonTickerSnapshot) => ({
                 symbol: t.ticker,
-                price: t.day?.c ?? t.prevDay?.c ?? 0,
-                change: t.todaysChange ?? 0,
-                changePercent: t.todaysChangePerc ?? 0,
-                volume: t.day?.v ?? 0,
+                price: t.day?.c ?? t.prevDay?.c,
+                change: t.todaysChange,
+                changePercent: t.todaysChangePerc,
+                volume: t.day?.v,
                 source: "polygon",
               })),
             );
@@ -126,10 +126,10 @@ export function registerScreenerTools(
             results.push(
               ...pgLosers.slice(0, limit).map((t: PolygonTickerSnapshot) => ({
                 symbol: t.ticker,
-                price: t.day?.c ?? t.prevDay?.c ?? 0,
-                change: t.todaysChange ?? 0,
-                changePercent: t.todaysChangePerc ?? 0,
-                volume: t.day?.v ?? 0,
+                price: t.day?.c ?? t.prevDay?.c,
+                change: t.todaysChange,
+                changePercent: t.todaysChangePerc,
+                volume: t.day?.v,
                 source: "polygon",
               })),
             );
