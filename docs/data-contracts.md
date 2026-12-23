@@ -104,6 +104,9 @@ scan changes after known percentages before applying the report limit.
 
 The REST `/api/quotes` routes, `yahoo.getQuote/getQuotes/getHistory`, and explicit
 Yahoo access through `unified.providers` still return raw Yahoo shapes.
+`yahoo.getMovers` returns the selected Yahoo screener's raw quotes in provider
+order. An empty screen or a provider failure returns `[]` without trying another
+category.
 `unified.getQuotes` and `getBars` still have different success/fallback shapes;
 they are not covered by this normalized contract. Do not treat them as `Quote[]`
 without a separate adapter. Other Finviz APIs remain outside this contract.

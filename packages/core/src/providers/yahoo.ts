@@ -14,6 +14,12 @@ type StockScreenQuery = {
   sector?: string;
 };
 
+const moverScreens = {
+  gainers: "day_gainers",
+  losers: "day_losers",
+  most_actives: "most_actives",
+} as const;
+
 const yahooLog = providerLogger.child({ provider: "yahoo" });
 
 // yahoo-finance2 sends info and dir output to console.log and console.dir (stdout) by default, and
@@ -127,21 +133,13 @@ export const yahoo = {
     return [];
   },
 
-  // Get gainers/losers (returns raw yahoofinance result)
-  getMovers(type: "gainers" | "losers" | "most_actives") {
+  async getMovers(type: keyof typeof moverScreens) {
     try {
-      if (type === "losers") {
-        return Promise.resolve(yahooFinance.dailyLosers());
-      }
+      const result = await yahooFinance.screener({ scrIds: moverScreens[type] });
 
-      // SDK doesn't expose a `mostActive()` method in types; fall back to dailyGainers
-      if (type === "most_actives") {
-        return Promise.resolve(yahooFinance.dailyGainers());
-      }
-
-      return Promise.resolve(yahooFinance.dailyGainers());
+      return result.quotes;
     } catch {
-      return Promise.resolve([]);
+      return [];
     }
   },
 
