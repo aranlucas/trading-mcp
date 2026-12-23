@@ -28,9 +28,11 @@ pnpm install --frozen-lockfile
 pnpm build
 ```
 
-Export the variables you need from [`.env.example`](.env.example) into the
-process environment before starting a server; entrypoints do not load a `.env`
-file automatically. Alpaca credentials are required for MCP quotes, technicals,
+[`.env.schema`](.env.schema) lists every variable. The `pnpm dev` commands check it
+with [Varlock](https://varlock.dev) and get the keys from Infisical through
+`devsecrets`, a script in the maintainer's homelab repo. Without it, set
+`NO_DEVSECRETS=true` and put the keys in an ignored `.env.local`. The built servers
+read only the process environment. Alpaca credentials are required for MCP quotes, technicals,
 portfolio and orders, and for Alpaca-backed REST screening. The paper account
 is the default; see [live trading](#live-trading) for the two-step opt-in. Keep
 credentials out of source control.

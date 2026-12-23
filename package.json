@@ -6,8 +6,8 @@
   "type": "module",
   "scripts": {
     "build": "pnpm -r build",
-    "dev": "pnpm --filter @trading/mcp dev",
-    "dev:screener": "pnpm --filter @trading/screener dev",
+    "dev": "varlock run --inject vars --no-redact-stdout -- pnpm --filter @trading/mcp dev",
+    "dev:screener": "varlock run --inject vars -- pnpm --filter @trading/screener dev",
     "clean": "pnpm -r clean && rm -rf node_modules",
     "check": "pnpm run typecheck && pnpm run test:built && pnpm run test:e2e && pnpm run lint && pnpm run format:check && pnpm run secretlint && pnpm run syncpack:lint",
     "typecheck": "pnpm build && pnpm -r typecheck && pnpm -r exec tsc -p tsconfig.tests.json && tsc -p tsconfig.tests.json && tsc -p api/tsconfig.json && tsc -p packages/screener/api/tsconfig.json",
@@ -40,6 +40,7 @@
     "syncpack": "^15.6.0",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2",
+    "varlock": "1.26.0",
     "vitest": "^5.1.2",
     "zod": "^4.6.7"
   },
