@@ -26,7 +26,7 @@
     "test:deployment": "RUN_DEPLOYMENT_E2E=1 vitest run --config vitest.vercel.config.ts"
   },
   "devDependencies": {
-    "@aranlucas/oxforge": "^0.3.4",
+    "@aranlucas/oxforge": "^0.4.0",
     "@types/node": "^26.6.12",
     "@vitest/coverage-v8": "^5.1.2",
     "e2e": "0.26.1",
@@ -36,7 +36,7 @@
     "oxlint": "^1.99.0",
     "oxlint-tsgolint": "^7.1.2000",
     "portless": "0.19.0",
-    "secretlint": "^14.1.0",
+    "secretlint": "^15.1.0",
     "syncpack": "^15.6.0",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2",
