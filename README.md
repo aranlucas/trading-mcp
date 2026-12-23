@@ -105,16 +105,15 @@ sets proposed research-workflow priorities and acceptance criteria.
 ## Verification
 
 ```bash
-pnpm typecheck
-pnpm test
-pnpm lint
-pnpm format:check
-pnpm secretlint
-pnpm syncpack:lint
+pnpm run check
 ```
 
-`typecheck` and `test` build first because workspace imports resolve through
-`@trading/core`'s `dist/`. Default tests use mocks and fixtures without broker
+This builds the workspace once, then runs type checks, unit tests, lint,
+format verification, Secretlint and Syncpack. It leaves source files unchanged.
+Standalone `pnpm typecheck` and `pnpm test` each build first because workspace
+imports resolve through `@trading/core`'s `dist/`.
+
+Default tests use mocks and fixtures without broker
 credentials or real account/order operations. For a focused core transport run
 with dependencies installed:
 
