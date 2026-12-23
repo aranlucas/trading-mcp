@@ -60,6 +60,26 @@ describe("Yahoo market data history", () => {
 });
 
 describe("Yahoo screening snapshots", () => {
+  it("requests each symbol once even when the batch fails and only one lookup succeeds", async () => {
+    vi.stubEnv("SCREENER_PROVIDER", "yahoo");
+    yahoo.getQuotes.mockRejectedValueOnce(new Error("batch unavailable"));
+    yahoo.getQuote
+      .mockClear()
+      .mockResolvedValueOnce({ symbol: "AAPL", regularMarketPrice: 100 })
+      .mockRejectedValueOnce(new Error("missing quote"));
+
+    const snapshots = await getMarketDataClient(yahoo).client.getSnapshots([
+      "AAPL",
+      "MSFT",
+      "aapl",
+      "MSFT",
+    ]);
+
+    expect(yahoo.getQuote.mock.calls).toEqual([["AAPL"], ["MSFT"]]);
+    expect(yahoo.getQuotes).toHaveBeenCalledWith(["AAPL", "MSFT"]);
+    expect([...snapshots.keys()]).toEqual(["AAPL"]);
+  });
+
   it("uses the shared quote contract and excludes unusable prices and unrequested symbols", async () => {
     vi.stubEnv("SCREENER_PROVIDER", "yahoo");
     yahoo.getQuotes.mockResolvedValueOnce([

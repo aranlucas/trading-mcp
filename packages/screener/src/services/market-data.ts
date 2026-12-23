@@ -64,15 +64,16 @@ class YahooMarketDataClient implements MarketDataClient {
       return results;
     }
 
+    const requested = new Set(symbols.map((symbol) => symbol.toUpperCase()));
     let list: YahooQuotePayload[];
 
     try {
-      const raw = await this.source.getQuotes(symbols);
+      const raw = await this.source.getQuotes([...requested]);
       list = Array.isArray(raw) ? raw : [raw];
     } catch {
       const settled = await Promise.allSettled(
-        symbols.map(async (s) => {
-          const quote = await this.source.getQuote(s);
+        Array.from(requested, async (symbol) => {
+          const quote = await this.source.getQuote(symbol);
 
           return quote;
         }),
@@ -82,8 +83,6 @@ class YahooMarketDataClient implements MarketDataClient {
         .filter((r): r is PromiseFulfilledResult<YahooQuotePayload> => r.status === "fulfilled")
         .map((r) => r.value);
     }
-
-    const requested = new Set(symbols.map((symbol) => symbol.toUpperCase()));
 
     for (const item of list) {
       try {
