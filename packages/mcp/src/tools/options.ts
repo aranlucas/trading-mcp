@@ -10,6 +10,26 @@ function num(value: number | undefined): number {
   return value ?? 0;
 }
 
+// Volume on a contract with no open interest has no ratio to rank by, so rank by volume.
+function zeroOpenInterestActivity(type: "call" | "put", contracts: YahooOptionContract[]) {
+  return contracts
+    .filter((contract) => contract.openInterest === 0 && num(contract.volume) > 0)
+    .toSorted((a, b) => num(b.volume) - num(a.volume))
+    .slice(0, 10)
+    .map((contract) => ({
+      type,
+      strike: contract.strike,
+      expiration: contract.expiration,
+      bid: contract.bid,
+      ask: contract.ask,
+      last: contract.lastPrice,
+      volume: contract.volume,
+      openInterest: contract.openInterest,
+      iv: contract.impliedVolatility,
+      inTheMoney: contract.inTheMoney,
+    }));
+}
+
 export type OptionsDependencies = {
   yahoo: Pick<typeof yahooProvider, "getOptions" | "getOptionsForExpiration">;
 };
@@ -27,7 +47,7 @@ export function registerOptionsTools(
     {
       title: "Get Options Chain",
       description:
-        "Get the full options chain for a symbol including all expiration dates, calls and puts with greeks",
+        "Get every call and put for the nearest expiration, plus the list of all expiration dates. Use get_options_expiration for a later date. Includes implied volatility, not greeks",
       inputSchema: {
         symbol: z.string().describe("Stock ticker symbol (e.g., AAPL, NVDA)"),
       },
@@ -43,7 +63,7 @@ export function registerOptionsTools(
           nearestExpiration: options.expirationDates?.[0] ?? null,
           callsCount: options.calls?.length ?? 0,
           putsCount: options.puts?.length ?? 0,
-          calls: options.calls?.slice(0, 20).map((c: YahooOptionContract) => ({
+          calls: options.calls?.map((c: YahooOptionContract) => ({
             strike: c.strike,
             expiration: c.expiration,
             bid: c.bid,
@@ -54,7 +74,7 @@ export function registerOptionsTools(
             impliedVolatility: c.impliedVolatility,
             inTheMoney: c.inTheMoney,
           })),
-          puts: options.puts?.slice(0, 20).map((p: YahooOptionContract) => ({
+          puts: options.puts?.map((p: YahooOptionContract) => ({
             strike: p.strike,
             expiration: p.expiration,
             bid: p.bid,
@@ -181,7 +201,8 @@ export function registerOptionsTools(
     "get_options_activity",
     {
       title: "Get Unusual Options Activity",
-      description: "Find options with unusually high volume relative to open interest",
+      description:
+        "Find options whose volume exceeds open interest. Contracts trading with zero open interest have no ratio and are listed separately",
       inputSchema: {
         symbol: z.string().describe("Stock ticker symbol"),
       },
@@ -248,6 +269,8 @@ export function registerOptionsTools(
                   description: "Options where today's volume exceeds open interest",
                   unusualCalls,
                   unusualPuts,
+                  zeroOpenInterestCalls: zeroOpenInterestActivity("call", options.calls ?? []),
+                  zeroOpenInterestPuts: zeroOpenInterestActivity("put", options.puts ?? []),
                 },
                 null,
                 2,
