@@ -445,8 +445,8 @@ export function mapOrder(raw: BrokerOrderFields, fallback?: OrderRequest): Order
         : parseBrokerAmount(raw.stopPrice),
     status: raw.status ?? "new",
     timeInForce: raw.timeInForce ?? fallback?.time_in_force ?? "day",
-    createdAt: raw.createdAt ? String(raw.createdAt) : new Date().toISOString(),
-    filledAt: raw.filledAt ? String(raw.filledAt) : undefined,
+    createdAt: (raw.createdAt ?? new Date()).toISOString(),
+    filledAt: raw.filledAt?.toISOString(),
   };
 }
 
@@ -515,8 +515,8 @@ export function mapMarketClock(
 ): MarketStatus {
   return {
     isOpen: raw.isOpen,
-    nextOpen: String(raw.nextOpen),
-    nextClose: String(raw.nextClose),
+    nextOpen: raw.nextOpen.toISOString(),
+    nextClose: raw.nextClose.toISOString(),
   };
 }
 

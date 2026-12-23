@@ -198,6 +198,9 @@ fallbacks; valid fractional and signed amounts are preserved. Domain numbers
 use JavaScript floating point, not exact decimal accounting. Portfolio
 `dayChange` and `dayChangePercent` are currently placeholder zeroes.
 
+Order `createdAt`/`filledAt` and market clock `nextOpen`/`nextClose` are ISO UTC
+strings such as `2026-01-02T14:30:00.000Z`, independent of the server's time zone.
+
 FRED omits missing/malformed observations while preserving real zeroes.
 Non-success HTTP responses yield unavailable results. The latest value remains
 unavailable when the most recent observation is missing; it is not replaced by
