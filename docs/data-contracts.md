@@ -87,7 +87,14 @@ function volumeLabel(quote: Quote): string {
 `ScreenerService.scan` returns nullable `volume`, `change`, and `changePercent`.
 A requested minimum volume excludes unknown volume, including when the minimum
 is zero; an actual zero meets a zero minimum. Technical filters exclude symbols
-with unavailable required history. Quote-only scans do not request that history.
+with unavailable required history. `aboveSma20`/`aboveSma50: false` selects
+symbols at or below the average; unknown averages are excluded. Quote-only scans
+do not request that history. Each scan row also names the quote's `source` and
+`timestamp` (`null` when the provider reports none, never the retrieval time) and
+lists `reasons`: one `{ criterion, description }` per requested criterion with the
+observed value and the threshold it met. The list is empty when no criterion was
+requested. `timestamp` dates the quote, not the price history behind RSI and
+averages. Nothing is stored.
 `getMovers` requires a known change percentage, prefers calculation from a valid
 previous close, and otherwise uses the reported percentage. Absolute change may
 still be unavailable. REST documents these fields at `/api/openapi.json`.
@@ -190,11 +197,18 @@ SMA200 and MACD. Signals skip unavailable indicators. Yahoo screening counts
 observations rather than calendar days; newly listed or suspended symbols can
 return fewer than requested.
 
+MCP `get_options_summary` returns `null` for a put/call ratio when the chain has
+no call volume or open interest to divide by. `get_gainers` and `get_losers` omit
+a price, change or volume that Polygon did not report.
+
 Portfolio, position and order normalization rejects malformed money/quantity
 strings as provider errors. Missing optional broker fields retain their
 fallbacks; valid fractional and signed amounts are preserved. Domain numbers
 use JavaScript floating point, not exact decimal accounting. Portfolio
 `dayChange` and `dayChangePercent` are currently placeholder zeroes.
+
+Order `createdAt`/`filledAt` and market clock `nextOpen`/`nextClose` are ISO UTC
+strings such as `2026-01-02T14:30:00.000Z`, independent of the server's time zone.
 
 FRED omits missing/malformed observations while preserving real zeroes.
 Non-success HTTP responses yield unavailable results. The latest value remains

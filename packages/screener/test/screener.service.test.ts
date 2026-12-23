@@ -84,6 +84,11 @@ function generateBarsForSmaAlignment(
   return bars;
 }
 
+// Bars whose average is exactly the given close.
+function closesAt(close: number, periods: number): Bar[] {
+  return generateBarsForSmaAlignment(true, true, periods).map((bar) => ({ ...bar, c: close }));
+}
+
 // Mock data for different scenarios
 const mockSnapshots = new Map<string, Quote>([
   [
@@ -268,6 +273,73 @@ describe("ScreenerService", () => {
 
     expect(await screener.scan(scan)).toEqual([]);
     expect(await screener.scan(scan)).toMatchObject([{ symbol: "AAPL" }]);
+  });
+
+  it.each([
+    { criterion: "aboveSma20", tooShort: 19, enough: 20 },
+    { criterion: "aboveSma50", tooShort: 49, enough: 50 },
+  ])(
+    "selects symbols at or below the average for $criterion: false, and excludes unknown averages",
+    async ({ criterion, tooShort, enough }) => {
+      // AAPL trades at 175.5.
+      const symbolsFor = async (bars: Bar[], wanted: boolean) => {
+        alpaca.getBars.mockResolvedValue(bars);
+        const results = await screener.scan({ symbols: ["AAPL"], [criterion]: wanted });
+
+        return results.map((result) => result.symbol);
+      };
+
+      expect(await symbolsFor(closesAt(200, enough), false)).toEqual(["AAPL"]);
+      expect(await symbolsFor(closesAt(175.5, enough), false)).toEqual(["AAPL"]);
+      expect(await symbolsFor(closesAt(100, enough), false)).toEqual([]);
+      expect(await symbolsFor(closesAt(200, tooShort), false)).toEqual([]);
+      expect(await symbolsFor(closesAt(200, enough), true)).toEqual([]);
+      expect(await symbolsFor(closesAt(100, enough), true)).toEqual(["AAPL"]);
+    },
+  );
+
+  it("explains a match with its provider, quote time and one reason per requested criterion", async () => {
+    // Closes alternate around 150, so RSI14 is 50 and both averages are 150.
+    alpaca.getBars.mockResolvedValue(
+      closesAt(150, 60).map((bar, i) => ({ ...bar, c: i % 2 === 0 ? 149 : 151 })),
+    );
+
+    const [result] = await screener.scan({
+      symbols: ["AAPL"],
+      minPrice: 100,
+      maxPrice: 200,
+      minVolume: 1000,
+      minRsi: 40,
+      maxRsi: 60,
+      aboveSma20: true,
+      aboveSma50: true,
+    });
+
+    expect(result).toMatchObject({ source: "yahoo", timestamp: "2024-01-15T16:00:00.000Z" });
+    expect(result?.reasons).toEqual([
+      { criterion: "minPrice", description: "Price 175.5 is at or above 100" },
+      { criterion: "maxPrice", description: "Price 175.5 is at or below 200" },
+      { criterion: "minVolume", description: "Volume 50000000 is at or above 1000" },
+      { criterion: "minRsi", description: "RSI14 50 is at or above 40" },
+      { criterion: "maxRsi", description: "RSI14 50 is at or below 60" },
+      { criterion: "aboveSma20", description: "Price 175.5 is above SMA20 150" },
+      { criterion: "aboveSma50", description: "Price 175.5 is above SMA50 150" },
+    ]);
+  });
+
+  it("explains a below-average match and leaves unrequested criteria and unknown times out", async () => {
+    const base = mockSnapshots.get("AAPL")!;
+    const unknownTime = new Map([["AAPL", { ...base, timestamp: null }]]);
+    alpaca.getSnapshots.mockResolvedValueOnce(unknownTime).mockResolvedValueOnce(unknownTime);
+    alpaca.getBars.mockResolvedValue(closesAt(200, 60));
+
+    expect(await screener.scan({ symbols: ["AAPL"], aboveSma20: false })).toMatchObject([
+      {
+        timestamp: null,
+        reasons: [{ criterion: "aboveSma20", description: "Price 175.5 is at or below SMA20 200" }],
+      },
+    ]);
+    expect(await screener.scan({ symbols: ["AAPL"] })).toMatchObject([{ reasons: [] }]);
   });
 
   it("honors zero maximum RSI and price thresholds", async () => {

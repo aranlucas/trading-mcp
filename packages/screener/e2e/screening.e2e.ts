@@ -15,7 +15,12 @@ async function withScreenerApi(run: (url: string) => Promise<void>): Promise<voi
     Promise.resolve(
       // SAFETY: SDK quote fixtures deliberately include an invalid price to exercise downstream validation.
       [
-        { symbol: "AAPL", regularMarketPrice: 100, regularMarketVolume: 0 },
+        {
+          symbol: "AAPL",
+          regularMarketPrice: 100,
+          regularMarketVolume: 0,
+          regularMarketTime: new Date("2026-03-02T21:00:00Z"),
+        },
         { symbol: "ZERO", regularMarketPrice: 0 },
       ] as Awaited<ReturnType<typeof yahoo.getQuotes>>,
     );
@@ -100,6 +105,12 @@ test("reject malformed JSON, screen valid quotes, and retain usable technical hi
           rsi: 50,
           aboveSma20: true,
           aboveSma50: true,
+          source: "yahoo",
+          timestamp: "2026-03-02T21:00:00.000Z",
+          reasons: [
+            { criterion: "minVolume", description: "Volume 0 is at or above 0" },
+            { criterion: "aboveSma50", description: "Price 100 is above SMA50 50" },
+          ],
         },
       ],
     });

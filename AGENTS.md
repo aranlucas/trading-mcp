@@ -5,6 +5,10 @@ quote consumers, indicators or order tools. Read [architecture](ARCHITECTURE.md)
 when changing provider selection, startup, logging or trading policy. Setup and
 verification commands live in [README](README.md#verification).
 
+Before finishing a change, run `pnpm run check` (about 15 seconds). It covers
+everything CI does except the container image; it does not contact live providers,
+a broker or a deployment.
+
 ## Scripts: native first
 
 Before adding a script or a package command that runs one, use the first rung

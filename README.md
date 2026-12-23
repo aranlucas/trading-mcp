@@ -108,10 +108,24 @@ sets proposed research-workflow priorities and acceptance criteria.
 pnpm run check
 ```
 
-This builds the workspace once, then runs type checks, unit tests, lint,
-format verification, Secretlint and Syncpack. It leaves source files unchanged.
-Standalone `pnpm typecheck` and `pnpm test` each build first because workspace
-imports resolve through `@trading/core`'s `dist/`.
+This builds the workspace once, then runs type checks, unit tests, the
+end-to-end journeys, lint, format verification, Secretlint and Syncpack. It
+leaves source files unchanged and takes about 15 seconds on a laptop with
+dependencies installed. Standalone `pnpm typecheck` and `pnpm test` each build
+first because workspace imports resolve through `@trading/core`'s `dist/`.
+
+The journeys place, reconcile and cancel an order over real MCP stdio and scan
+through a local REST server, using synthetic keys and in-process provider
+fixtures: no browser, network or broker. To run only them, use
+`pnpm build && pnpm test:e2e`.
+
+CI runs the same checks plus one step that `check` leaves out because it needs
+Docker and network access. Run it when you change the Dockerfile or
+dependencies:
+
+```bash
+docker build -t trading-mcp:ci .
+```
 
 Default tests use mocks and fixtures without broker
 credentials or real account/order operations. For a focused core transport run
@@ -133,6 +147,5 @@ The backtest script is exploratory and requests live Yahoo historical data.
 `RUN_DEPLOYMENT_E2E=1`. Direct Vitest invocations require the same exact `1` flag;
 credentials or a URL alone do not enable them. Keep this flag out of default CI.
 
-The [Dockerfile](Dockerfile) builds the REST service. To build locally, use
-`docker build -t trading-mcp:ci .`; `.dockerignore` excludes local credentials,
-repository metadata and host build artifacts from the context.
+The [Dockerfile](Dockerfile) builds the REST service; `.dockerignore` excludes
+local credentials, repository metadata and host build artifacts from the context.

@@ -7,11 +7,13 @@ import {
 } from "@trading/core";
 import { getMarketDataClient, type MarketDataClient } from "./market-data.js";
 
-import type { ScanCriteria, ScanResult, MoverResult } from "../contracts.js";
+import type { MatchReason, ScanCriteria, ScanResult, MoverResult } from "../contracts.js";
 
 export { ScanCriteriaSchema, ScanResultSchema, MoverResultSchema } from "../contracts.js";
 
 export type { ScanCriteria, ScanResult } from "../contracts.js";
+
+type HistoryAnalysis = ReturnType<typeof analyzeHistory>;
 
 type ScanTechnicals = {
   rsi: number | undefined;
@@ -58,8 +60,8 @@ function needsTechnicals(criteria: ScanCriteria): boolean {
   return (
     criteria.minRsi !== undefined ||
     criteria.maxRsi !== undefined ||
-    criteria.aboveSma20 === true ||
-    criteria.aboveSma50 === true
+    criteria.aboveSma20 !== undefined ||
+    criteria.aboveSma50 !== undefined
   );
 }
 
@@ -68,15 +70,76 @@ function matchesTechnicals(values: ScanTechnicals, criteria: ScanCriteria): bool
     return false;
   }
 
-  if (criteria.aboveSma20 && values.aboveSma20 !== true) {
+  // Unknown averages match neither true nor false.
+  if (criteria.aboveSma20 !== undefined && values.aboveSma20 !== criteria.aboveSma20) {
     return false;
   }
 
-  if (criteria.aboveSma50 && values.aboveSma50 !== true) {
+  if (criteria.aboveSma50 !== undefined && values.aboveSma50 !== criteria.aboveSma50) {
     return false;
   }
 
   return true;
+}
+
+function toTechnicals(price: number, history: HistoryAnalysis): ScanTechnicals {
+  return {
+    rsi: history.rsi14 ?? undefined,
+    aboveSma20: history.sma20 === null ? undefined : price > history.sma20,
+    aboveSma50: history.sma50 === null ? undefined : price > history.sma50,
+  };
+}
+
+function side(above: boolean): string {
+  return above ? "above" : "at or below";
+}
+
+function formatValue(value: number | null | undefined): string {
+  return value === null || value === undefined ? "unavailable" : String(Number(value.toFixed(4)));
+}
+
+// Call only for a matching symbol: every requested criterion is then satisfied by a known value.
+function matchReasons(
+  quote: Quote,
+  criteria: ScanCriteria,
+  history?: HistoryAnalysis,
+): MatchReason[] {
+  const price = `Price ${quote.price}`;
+  const volume = `Volume ${formatValue(quote.volume)}`;
+  const rsi = `RSI14 ${formatValue(history?.rsi14)}`;
+  const { minPrice, maxPrice, minVolume, minRsi, maxRsi, aboveSma20, aboveSma50 } = criteria;
+
+  const candidates: (MatchReason | undefined)[] = [
+    minPrice === undefined
+      ? undefined
+      : { criterion: "minPrice", description: `${price} is at or above ${minPrice}` },
+    maxPrice === undefined
+      ? undefined
+      : { criterion: "maxPrice", description: `${price} is at or below ${maxPrice}` },
+    minVolume === undefined
+      ? undefined
+      : { criterion: "minVolume", description: `${volume} is at or above ${minVolume}` },
+    minRsi === undefined
+      ? undefined
+      : { criterion: "minRsi", description: `${rsi} is at or above ${minRsi}` },
+    maxRsi === undefined
+      ? undefined
+      : { criterion: "maxRsi", description: `${rsi} is at or below ${maxRsi}` },
+    aboveSma20 === undefined
+      ? undefined
+      : {
+          criterion: "aboveSma20",
+          description: `${price} is ${side(aboveSma20)} SMA20 ${formatValue(history?.sma20)}`,
+        },
+    aboveSma50 === undefined
+      ? undefined
+      : {
+          criterion: "aboveSma50",
+          description: `${price} is ${side(aboveSma50)} SMA50 ${formatValue(history?.sma50)}`,
+        },
+  ];
+
+  return candidates.filter((reason) => reason !== undefined);
 }
 
 export class ScreenerService {
@@ -133,10 +196,13 @@ export class ScreenerService {
     }
 
     let technicals: Partial<ScanTechnicals> = {};
+    let history: HistoryAnalysis | undefined;
 
     if (needsTechnicals(criteria)) {
       try {
-        const data = await this.technicalsFor(symbol, quote.price);
+        const bars = await this.marketData.getBars(symbol, 60);
+        history = analyzeHistory(bars.map((bar) => bar.c));
+        const data = toTechnicals(quote.price, history);
 
         if (!matchesTechnicals(data, criteria)) {
           return null;
@@ -155,17 +221,9 @@ export class ScreenerService {
       change: quote.change,
       changePercent: quote.changePercent,
       ...technicals,
-    };
-  }
-
-  private async technicalsFor(symbol: string, price: number): Promise<ScanTechnicals> {
-    const bars = await this.marketData.getBars(symbol, 60);
-    const analysis = analyzeHistory(bars.map((bar) => bar.c));
-
-    return {
-      rsi: analysis.rsi14 ?? undefined,
-      aboveSma20: analysis.sma20 === null ? undefined : price > analysis.sma20,
-      aboveSma50: analysis.sma50 === null ? undefined : price > analysis.sma50,
+      source: quote.source,
+      timestamp: quote.timestamp,
+      reasons: matchReasons(quote, criteria, history),
     };
   }
 

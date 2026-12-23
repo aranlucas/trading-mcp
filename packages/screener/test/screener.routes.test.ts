@@ -18,7 +18,16 @@ it("documents unavailable screening fields and the required mover percentage in 
                       results: {
                         type: "array",
                         items: {
-                          required: ["symbol", "price", "volume", "change", "changePercent"],
+                          required: [
+                            "symbol",
+                            "price",
+                            "volume",
+                            "change",
+                            "changePercent",
+                            "source",
+                            "timestamp",
+                            "reasons",
+                          ],
                           properties: {
                             volume: { type: "number", nullable: true },
                             change: { type: "number", nullable: true },

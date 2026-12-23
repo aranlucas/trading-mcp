@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { QuoteSchema } from "@trading/core";
 
 export const SymbolSchema = z
   .string()
@@ -28,6 +29,13 @@ export const SignalSchema = z.object({
   description: z.string(),
 });
 
+export const MatchReasonSchema = z.object({
+  criterion: ScanCriteriaSchema.omit({ symbols: true }).keyof(),
+  description: z.string(),
+});
+
+export type MatchReason = z.infer<typeof MatchReasonSchema>;
+
 export const ScanResultSchema = z.object({
   symbol: z.string(),
   price: z.number().positive(),
@@ -37,10 +45,20 @@ export const ScanResultSchema = z.object({
   rsi: z.number().optional(),
   aboveSma20: z.boolean().optional(),
   aboveSma50: z.boolean().optional(),
+  source: QuoteSchema.shape.source.describe("Provider of the quote"),
+  timestamp: z
+    .string()
+    .nullable()
+    .describe("Provider observation time of the quote; null when unavailable"),
+  reasons: z.array(MatchReasonSchema).describe("One entry per requested criterion"),
 });
 
 export type ScanResult = z.infer<typeof ScanResultSchema>;
 
-export const MoverResultSchema = ScanResultSchema.extend({ changePercent: z.number() });
+export const MoverResultSchema = ScanResultSchema.omit({
+  source: true,
+  timestamp: true,
+  reasons: true,
+}).extend({ changePercent: z.number() });
 
 export type MoverResult = z.infer<typeof MoverResultSchema>;

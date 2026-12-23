@@ -82,8 +82,8 @@ describe("Alpaca wire-to-domain compatibility", () => {
         stopPrice: 125.5,
         status,
         timeInForce: "gtc",
-        createdAt: String(new Date(wire.created_at)),
-        filledAt: String(new Date(wire.filled_at)),
+        createdAt: "2026-01-01T12:00:00.000Z",
+        filledAt: "2026-01-01T12:01:00.000Z",
       });
     },
   );
@@ -91,17 +91,14 @@ describe("Alpaca wire-to-domain compatibility", () => {
   it.each([true, false])(
     "deserializes the legacy clock's snake_case fields (open=%s)",
     async (isOpen) => {
-      const nextOpen = "2026-01-02T14:30:00Z";
-      const nextClose = "2026-01-02T21:00:00Z";
-
       const client = createMockAlpaca([
         {
           method: "GET",
           path: "/v2/clock",
           body: {
             is_open: isOpen,
-            next_open: nextOpen,
-            next_close: nextClose,
+            next_open: "2026-01-02T14:30:00Z",
+            next_close: "2026-01-02T21:00:00Z",
             timestamp: "2026-01-01T12:00:00Z",
           },
         },
@@ -110,8 +107,8 @@ describe("Alpaca wire-to-domain compatibility", () => {
       const sdkClock = await client.trading.clock.legacyClock();
       expect(mapMarketClock(sdkClock)).toEqual({
         isOpen,
-        nextOpen: String(new Date(nextOpen)),
-        nextClose: String(new Date(nextClose)),
+        nextOpen: "2026-01-02T14:30:00.000Z",
+        nextClose: "2026-01-02T21:00:00.000Z",
       });
     },
   );

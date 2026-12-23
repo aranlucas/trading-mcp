@@ -5,6 +5,7 @@ import {
   ScanResultSchema,
   ScanCriteriaSchema,
   SignalSchema,
+  type MoverResult,
   type ScanCriteria,
 } from "@trading/screener/contracts";
 
@@ -32,7 +33,7 @@ async function appJson<T>(path: string, schema: z.ZodType<T>, init?: RequestInit
   return schema.parse(await res.json());
 }
 
-export async function getMovers(opts: MoversOptions): Promise<ScreenerScanResult[]> {
+export async function getMovers(opts: MoversOptions): Promise<MoverResult[]> {
   const data = await appJson(
     `/api/screener/movers/${opts.direction}?limit=${opts.limit}`,
     z.object({ movers: z.array(MoverResultSchema) }),
