@@ -200,6 +200,10 @@ return fewer than requested.
 MCP `get_options_chain` returns every contract Yahoo lists for the nearest
 expiration and the dates of the others; request those with
 `get_options_expiration`. Yahoo reports implied volatility but no greeks.
+`get_options_activity` ranks `unusualCalls`/`unusualPuts` by volume to open
+interest. Contracts that traded with zero open interest have no such ratio, so
+`zeroOpenInterestCalls`/`zeroOpenInterestPuts` list them by volume, without
+`volOIRatio`. Contracts with unreported open interest appear in neither.
 `get_options_summary` returns `null` for a put/call ratio when the chain has
 no call volume or open interest to divide by. `get_gainers` and `get_losers` omit
 a price, change or volume that Polygon did not report.

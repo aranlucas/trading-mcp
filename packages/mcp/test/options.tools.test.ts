@@ -54,6 +54,19 @@ const yahoo = {
   getOptionsForExpiration: vi.fn<OptionsDependencies["yahoo"]["getOptionsForExpiration"]>(),
 };
 
+function zeroInterestRow(type: string, strike: number, volume: number) {
+  return {
+    type,
+    strike,
+    expiration,
+    last: 5,
+    volume,
+    openInterest: 0,
+    iv: 0.7,
+    inTheMoney: false,
+  };
+}
+
 describe("Options MCP tools", () => {
   let harness: Awaited<ReturnType<typeof connectTestTools>>;
 
@@ -201,6 +214,41 @@ describe("Options MCP tools", () => {
     expect(result.calls[20]).toMatchObject({ strike: 21 });
     expect(result.puts[0]).not.toHaveProperty("bid");
     expect(result.puts[0]).not.toHaveProperty("volume");
+  });
+
+  it("get_options_activity lists volume on zero open interest separately, without a ratio", async () => {
+    const traded = [
+      contract(130, 0.7, { volume: 20, openInterest: 0 }),
+      contract(140, 0.7, { volume: 900, openInterest: 0 }),
+      contract(150, 0.7, { volume: 0, openInterest: 0 }),
+      // Unreported open interest is unknown, not zero.
+      contract(160, 0.7, { volume: 500 }),
+    ];
+
+    yahoo.getOptions.mockResolvedValue({
+      ...chain,
+      calls: [...chain.calls, ...traded],
+      puts: [...chain.puts, ...traded],
+    });
+
+    const result = z
+      .object({
+        unusualCalls: z.array(z.object({ strike: z.number(), volOIRatio: z.number() })),
+        unusualPuts: z.array(z.object({ strike: z.number(), volOIRatio: z.number() })),
+        zeroOpenInterestCalls: z.json(),
+        zeroOpenInterestPuts: z.json(),
+      })
+      .parse(await call("get_options_activity", { symbol: "TEST" }));
+
+    expect(result).toEqual({
+      unusualCalls: [
+        { strike: 100, volOIRatio: 3 },
+        { strike: 120, volOIRatio: 2.25 },
+      ],
+      unusualPuts: [{ strike: 90, volOIRatio: 4 }],
+      zeroOpenInterestCalls: [zeroInterestRow("call", 140, 900), zeroInterestRow("call", 130, 20)],
+      zeroOpenInterestPuts: [zeroInterestRow("put", 140, 900), zeroInterestRow("put", 130, 20)],
+    });
   });
 
   it("get_options_summary reports an undefined put/call ratio as unavailable, not zero", async () => {

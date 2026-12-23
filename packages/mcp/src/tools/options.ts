@@ -10,6 +10,26 @@ function num(value: number | undefined): number {
   return value ?? 0;
 }
 
+// Volume on a contract with no open interest has no ratio to rank by, so rank by volume.
+function zeroOpenInterestActivity(type: "call" | "put", contracts: YahooOptionContract[]) {
+  return contracts
+    .filter((contract) => contract.openInterest === 0 && num(contract.volume) > 0)
+    .toSorted((a, b) => num(b.volume) - num(a.volume))
+    .slice(0, 10)
+    .map((contract) => ({
+      type,
+      strike: contract.strike,
+      expiration: contract.expiration,
+      bid: contract.bid,
+      ask: contract.ask,
+      last: contract.lastPrice,
+      volume: contract.volume,
+      openInterest: contract.openInterest,
+      iv: contract.impliedVolatility,
+      inTheMoney: contract.inTheMoney,
+    }));
+}
+
 export type OptionsDependencies = {
   yahoo: Pick<typeof yahooProvider, "getOptions" | "getOptionsForExpiration">;
 };
@@ -181,7 +201,8 @@ export function registerOptionsTools(
     "get_options_activity",
     {
       title: "Get Unusual Options Activity",
-      description: "Find options with unusually high volume relative to open interest",
+      description:
+        "Find options whose volume exceeds open interest. Contracts trading with zero open interest have no ratio and are listed separately",
       inputSchema: {
         symbol: z.string().describe("Stock ticker symbol"),
       },
@@ -248,6 +269,8 @@ export function registerOptionsTools(
                   description: "Options where today's volume exceeds open interest",
                   unusualCalls,
                   unusualPuts,
+                  zeroOpenInterestCalls: zeroOpenInterestActivity("call", options.calls ?? []),
+                  zeroOpenInterestPuts: zeroOpenInterestActivity("put", options.puts ?? []),
                 },
                 null,
                 2,
