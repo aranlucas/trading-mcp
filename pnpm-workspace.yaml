@@ -7,9 +7,6 @@ allowBuilds:
   esbuild: true
   utf-8-validate: true
 
-minimumReleaseAgeExclude:
-  - "ignore@7.0.8"
-  - "@types/node@26.6.5"
 pmOnFail: ignore
 
 minimumReleaseAge: 0
