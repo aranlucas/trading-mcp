@@ -237,8 +237,8 @@ importers:
   packages/core:
     dependencies:
       '@alpacahq/alpaca-trade-api':
-        specifier: 6.3.0
-        version: 6.3.0
+        specifier: 6.3.1
+        version: 6.3.1
       bottleneck:
         specifier: 2.19.5
         version: 2.19.5
@@ -324,8 +324,8 @@ packages:
     resolution: {integrity: sha512-jRvAhvW23+TeMGVCME2WGejP/TjzyDg7TplUep3t8HcEYnC2/8zqhCy9RRrjjVs1ljcygABZ8pQ21MbCRdF01w==}
     engines: {node: '>=22'}
 
-  '@alpacahq/alpaca-trade-api@6.3.0':
-    resolution: {integrity: sha512-2WX5yfkIouSeSiRjGT7S54RDdDtgDARJZxu28CV2bCMhZ+82BlEbLm+25rwT4UIL2FPRJ55TJ/M+LZXPblQ0CQ==}
+  '@alpacahq/alpaca-trade-api@6.3.1':
+    resolution: {integrity: sha512-fdb6iY6Li+9f0+71kULuel8+zPUA4YQ0gk0cXiPRF33Dm8A2AOsNT3xZUfpev59u3sqaWkjaA+23EW69PaDhSg==}
     engines: {node: '>=20'}
 
   '@aranlucas/oxforge@0.3.4':
@@ -2684,7 +2684,7 @@ snapshots:
     dependencies:
       json-schema: 0.4.0
 
-  '@alpacahq/alpaca-trade-api@6.3.0':
+  '@alpacahq/alpaca-trade-api@6.3.1':
     dependencies:
       '@msgpack/msgpack': 3.1.3
       lossless-json: 4.3.3
