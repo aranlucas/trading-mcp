@@ -181,7 +181,7 @@ describe("Options MCP tools", () => {
     expect(yahoo.getOptions).toHaveBeenCalledExactlyOnceWith("TEST");
   });
 
-  it("get_options_chain reports full counts while returning at most 20 contracts per side", async () => {
+  it("get_options_chain returns every contract it counts, and leaves unreported fields out", async () => {
     yahoo.getOptions.mockResolvedValue({
       ...chain,
       calls: Array.from({ length: 21 }, (_, i) => contract(i + 1, 0.3)),
@@ -197,7 +197,8 @@ describe("Options MCP tools", () => {
       .parse(await call("get_options_chain", { symbol: "TEST" }));
 
     expect(result).toMatchObject({ callsCount: 21, putsCount: 2 });
-    expect(result.calls).toHaveLength(20);
+    expect(result.calls).toHaveLength(21);
+    expect(result.calls[20]).toMatchObject({ strike: 21 });
     expect(result.puts[0]).not.toHaveProperty("bid");
     expect(result.puts[0]).not.toHaveProperty("volume");
   });

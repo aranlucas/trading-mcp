@@ -197,7 +197,10 @@ SMA200 and MACD. Signals skip unavailable indicators. Yahoo screening counts
 observations rather than calendar days; newly listed or suspended symbols can
 return fewer than requested.
 
-MCP `get_options_summary` returns `null` for a put/call ratio when the chain has
+MCP `get_options_chain` returns every contract Yahoo lists for the nearest
+expiration and the dates of the others; request those with
+`get_options_expiration`. Yahoo reports implied volatility but no greeks.
+`get_options_summary` returns `null` for a put/call ratio when the chain has
 no call volume or open interest to divide by. `get_gainers` and `get_losers` omit
 a price, change or volume that Polygon did not report.
 
