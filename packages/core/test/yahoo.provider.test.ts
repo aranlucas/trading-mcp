@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
-import { normalizeYahooQuote } from "@/providers/yahoo.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { normalizeYahooQuote, yahoo, yahooFinance } from "@/providers/yahoo.js";
 
 describe("Yahoo quote response parser", () => {
   it("rejects an invalid payload before field access", () => {
@@ -34,4 +34,40 @@ it("keeps yahoo-finance2 diagnostics off stdout, which carries MCP frames", () =
   expect(result.stdout).toBe("");
   expect(result.stderr).toContain("Invalid options");
   expect(result.stderr).toContain(String.raw`\"instancePath\": \"/quotesCount\"`);
+});
+
+describe("Yahoo movers", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    ["gainers", "day_gainers"],
+    ["losers", "day_losers"],
+    ["most_actives", "most_actives"],
+  ] as const)("returns the raw %s quotes in provider order", async (type, scrIds) => {
+    const quotes = [
+      { symbol: "ZZZ", regularMarketVolume: 0, isCMEFuture: false },
+      { symbol: "AAA", regularMarketPrice: 12 },
+    ];
+
+    const screen = vi.spyOn(yahooFinance, "screener").mockResolvedValue({ quotes });
+
+    expect(await yahoo.getMovers(type)).toEqual(quotes);
+    expect(screen).toHaveBeenCalledExactlyOnceWith({ scrIds });
+  });
+
+  it("keeps an empty most-active screen empty without querying gainers", async () => {
+    const screen = vi.spyOn(yahooFinance, "screener").mockResolvedValue({ quotes: [] });
+
+    expect(await yahoo.getMovers("most_actives")).toEqual([]);
+    expect(screen).toHaveBeenCalledExactlyOnceWith({ scrIds: "most_actives" });
+  });
+
+  it("returns an empty array on provider failure without retrying another screen", async () => {
+    const screen = vi.spyOn(yahooFinance, "screener").mockRejectedValue(new Error("offline"));
+
+    expect(await yahoo.getMovers("losers")).toEqual([]);
+    expect(screen).toHaveBeenCalledExactlyOnceWith({ scrIds: "day_losers" });
+  });
 });
