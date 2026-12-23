@@ -5,10 +5,21 @@ import { formatMoversBlock, formatScanBlock } from "@/scripts/lib/report.js";
 
 afterEach(() => vi.restoreAllMocks());
 
+const provenance = { source: "yahoo", timestamp: null, reasons: [] } satisfies Partial<ScanResult>;
+
 describe("built-in reporting client", () => {
   it("accepts nullable scan rows through the real in-memory REST route", async () => {
-    const results = [
-      { symbol: "AAPL", price: 100, volume: null, change: null, changePercent: null },
+    const results: ScanResult[] = [
+      {
+        symbol: "AAPL",
+        price: 100,
+        volume: null,
+        change: null,
+        changePercent: null,
+        source: "yahoo",
+        timestamp: "2026-01-02T21:00:00.000Z",
+        reasons: [{ criterion: "minPrice", description: "Price 100 is at or above 50" }],
+      },
     ];
 
     vi.spyOn(ScreenerService.prototype, "scan").mockResolvedValue(results);
@@ -26,9 +37,23 @@ describe("built-in reporting client", () => {
 
   it("renders unknowns explicitly, preserves zeroes, and sorts known changes before unknowns", () => {
     const results: ScanResult[] = [
-      { symbol: "UNKNOWN", price: 100, volume: null, change: null, changePercent: null },
-      { symbol: "ZERO", price: 100, volume: 0, change: 0, changePercent: 0 },
-      { symbol: "DOWN", price: 100, volume: 1_000_000, change: -4, changePercent: -4 },
+      {
+        symbol: "UNKNOWN",
+        price: 100,
+        volume: null,
+        change: null,
+        changePercent: null,
+        ...provenance,
+      },
+      { symbol: "ZERO", price: 100, volume: 0, change: 0, changePercent: 0, ...provenance },
+      {
+        symbol: "DOWN",
+        price: 100,
+        volume: 1_000_000,
+        change: -4,
+        changePercent: -4,
+        ...provenance,
+      },
     ];
 
     expect(formatScanBlock(results, 3)).toBe(

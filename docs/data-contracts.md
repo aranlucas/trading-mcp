@@ -89,7 +89,12 @@ A requested minimum volume excludes unknown volume, including when the minimum
 is zero; an actual zero meets a zero minimum. Technical filters exclude symbols
 with unavailable required history. `aboveSma20`/`aboveSma50: false` selects
 symbols at or below the average; unknown averages are excluded. Quote-only scans
-do not request that history.
+do not request that history. Each scan row also names the quote's `source` and
+`timestamp` (`null` when the provider reports none, never the retrieval time) and
+lists `reasons`: one `{ criterion, description }` per requested criterion with the
+observed value and the threshold it met. The list is empty when no criterion was
+requested. `timestamp` dates the quote, not the price history behind RSI and
+averages. Nothing is stored.
 `getMovers` requires a known change percentage, prefers calculation from a valid
 previous close, and otherwise uses the reported percentage. Absolute change may
 still be unavailable. REST documents these fields at `/api/openapi.json`.

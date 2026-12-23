@@ -1,4 +1,5 @@
 import type { Signal } from "@trading/core";
+import type { MoverResult } from "../../contracts.js";
 import type { ScreenerScanResult } from "./screener-api.js";
 
 function formatCompactNumber(n: number | null): string {
@@ -37,7 +38,7 @@ function fmtUsd(n: number): string {
   return n >= 100 ? n.toFixed(2) : n.toFixed(4);
 }
 
-export function formatMoversBlock(title: string, movers: ScreenerScanResult[]): string {
+export function formatMoversBlock(title: string, movers: MoverResult[]): string {
   const lines = movers.map((m) => {
     const price = fmtUsd(m.price);
     const ch = fmtPct(m.changePercent);
