@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { finviz } from "@/providers/finviz.js";
 
 type Cells = { price: string; change: string; volume: string };
@@ -62,4 +62,52 @@ it("leaves out Finviz screen values it cannot read instead of reporting zero", a
   expect(result?.price).toBeUndefined();
   expect(result?.changePercent).toBeUndefined();
   expect(result?.volume).toBeUndefined();
+});
+
+describe("Finviz screen failures", () => {
+  const screens = [
+    ["gainers", () => finviz.getGainers()],
+    ["losers", () => finviz.getLosers()],
+    ["oversold", () => finviz.getOversold()],
+    ["new highs", () => finviz.getNewHighs()],
+  ] as const;
+
+  it.each(screens)(
+    "reports a refused %s request instead of an empty list",
+    async (_name, screen) => {
+      vi.stubGlobal(
+        "fetch",
+        vi
+          .fn<typeof fetch>()
+          .mockResolvedValue(new Response("denied", { status: 403, statusText: "secret reason" })),
+      );
+
+      await expect(screen()).rejects.toMatchObject({
+        expose: true,
+        status: 502,
+        code: "PROVIDER_ERROR",
+        message: "Finviz refused the screener request (HTTP 403).",
+      });
+    },
+  );
+
+  it("reports an unreachable Finviz without the upstream address", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockRejectedValue(new Error("connect https://finviz.com failed")),
+    );
+
+    await expect(finviz.getOversold()).rejects.toMatchObject({
+      expose: true,
+      status: 502,
+      code: "PROVIDER_ERROR",
+      message: "Finviz could not be reached.",
+    });
+  });
+
+  it("keeps an empty screen as an empty list", async () => {
+    stubScreen();
+
+    expect(await finviz.getOversold()).toEqual([]);
+  });
 });
