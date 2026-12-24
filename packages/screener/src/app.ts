@@ -5,6 +5,7 @@ import { secureHeaders } from "hono/secure-headers";
 import { toPublicError, unified } from "@trading/core";
 import { screenerRoutes } from "./routes/screener.js";
 import { quotesRoutes } from "./routes/quotes.js";
+import { chartRoutes } from "./routes/chart.js";
 
 export const app = new OpenAPIHono().basePath("/api");
 
@@ -106,6 +107,8 @@ app.openapi(healthRoute, async (c) => {
 app.route("/screener", screenerRoutes);
 
 app.route("/quotes", quotesRoutes);
+
+app.route("/chart", chartRoutes);
 
 app.doc("/openapi.json", {
   openapi: "3.0.3",

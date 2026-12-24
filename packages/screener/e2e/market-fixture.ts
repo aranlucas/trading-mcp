@@ -23,6 +23,62 @@ const required = {
   esgPopulated: false,
 };
 
+const DAY = 86_400;
+
+const wave = (i: number) => 100 + i / 20 + 8 * Math.sin(i / 23) + 3 * Math.sin(i / 3.7);
+
+// 800 weekday sessions of a repeatable wave that ends at AAPL's quoted price, opening at 14:30 UTC.
+function priceHistory() {
+  const today = Math.floor(Date.now() / 1000 / DAY) * DAY + 52_200;
+
+  const timestamp = Array.from({ length: 1120 }, (_, i) => today - (1120 - i) * DAY).filter(
+    (time) => ![0, 6].includes(new Date(time * 1000).getUTCDay()),
+  );
+
+  const shift = 105 - wave(timestamp.length - 1);
+  const close = timestamp.map((_, i) => wave(i) + shift);
+  const open = close.map((price, i) => close[i - 1] ?? price);
+
+  const session = {
+    timezone: "EST",
+    start: today,
+    end: today + 23_400,
+    gmtoffset: -18000,
+  };
+
+  return {
+    meta: {
+      currency: "USD",
+      symbol: "AAPL",
+      exchangeName: "NMS",
+      instrumentType: "EQUITY",
+      firstTradeDate: 345479400,
+      regularMarketTime: 1772485200,
+      gmtoffset: -18000,
+      timezone: "EST",
+      exchangeTimezoneName: "America/New_York",
+      regularMarketPrice: 105,
+      priceHint: 2,
+      currentTradingPeriod: { pre: session, regular: session, post: session },
+      dataGranularity: "1d",
+      range: "",
+      validRanges: ["1d"],
+    },
+    timestamp,
+    indicators: {
+      quote: [
+        {
+          open,
+          close,
+          high: close.map((price, i) => Math.max(price, open[i] ?? price) + 1),
+          low: close.map((price, i) => Math.min(price, open[i] ?? price) - 1),
+          volume: close.map((_, i) => 1_000_000 + Math.round(400_000 * Math.sin(i / 2))),
+        },
+      ],
+    },
+  };
+}
+
 function yahooResponse({ hostname, pathname, searchParams }: URL): Response {
   if (hostname === "finance.yahoo.com") {
     const headers = { "set-cookie": "A1=fixture; Domain=.yahoo.com; Path=/; Max-Age=3600" };
@@ -32,6 +88,16 @@ function yahooResponse({ hostname, pathname, searchParams }: URL): Response {
 
   if (pathname === "/v1/test/getcrumb") {
     return new Response("fixture-crumb");
+  }
+
+  if (pathname === "/v8/finance/chart/AAPL") {
+    return Response.json({ chart: { result: [priceHistory()], error: null } });
+  }
+
+  if (pathname.startsWith("/v8/finance/chart/")) {
+    const error = { code: "Not Found", description: "No data found, symbol may be delisted" };
+
+    return Response.json({ chart: { result: null, error } }, { status: 404 });
   }
 
   if (pathname !== "/v7/finance/quote") {

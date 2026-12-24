@@ -20,7 +20,7 @@ export PORTLESS_STATE_DIR=$RUN/portless PORTLESS_HTTPS=0 PORTLESS_SYNC_HOSTS=0
 export PORTLESS_PORT=$(node -e 'const s=require("net").createServer().listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')
 portless() { node_modules/.bin/portless "$@"; }
 # A clean environment keeps ALPACA_*, SCREENER_PROVIDER and other shell settings out of the server.
-screener() { exec env -i PATH="$PATH" HOME="$RUN" PORTLESS_STATE_DIR="$PORTLESS_STATE_DIR" PORTLESS_PORT="$PORTLESS_PORT" PORTLESS_HTTPS=0 PORTLESS_SYNC_HOSTS=0 node_modules/.bin/portless run --name verify.trading-mcp node --import tsx packages/screener/e2e/market-fixture.ts; }
+screener() { exec env -i PATH="$PATH" HOME="$RUN" PORTLESS_STATE_DIR="$PORTLESS_STATE_DIR" PORTLESS_PORT="$PORTLESS_PORT" PORTLESS_HTTPS=0 PORTLESS_SYNC_HOSTS=0 node_modules/.bin/portless run --no-worktree --name verify.trading-mcp node --import tsx packages/screener/e2e/market-fixture.ts; }
 screener > "$EVIDENCE/screener.log" 2>&1 < /dev/null & SCREENER=$!
 until grep -q 'API running at' "$EVIDENCE/screener.log" || ! kill -0 $SCREENER; do sleep 0.2; done
 API=$(portless get verify.trading-mcp --no-worktree)/api
@@ -69,4 +69,4 @@ ls "$EVIDENCE"; echo "evidence kept: $EVIDENCE"
 
 ## Report
 
-Give each command, its exit code or status and the output that proves the change. Say that the broker, Finviz and Yahoo were fixtures. Live provider data, price history over REST, the container image and the deployed API are not covered.
+Give each command, its exit code or status and the output that proves the change. Say that the broker, Finviz and Yahoo were fixtures. Live provider data, the container image and the deployed API are not covered.

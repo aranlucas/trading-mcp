@@ -26,6 +26,8 @@ The server also offers [skills](packages/mcp/skills) through MCP's [Skills exten
 
 The REST API (`/api`, described at `/api/openapi.json`) uses keyless Yahoo data by default; `SCREENER_PROVIDER=alpaca` switches screening. It has no application-level authentication, and cross-origin browsers need `CORS_ALLOWED_ORIGINS`.
 
+Open `/api/chart` for a daily candlestick chart with volume, moving averages and RSI. The address holds the symbol, range and any price levels, so it can be shared: `/api/chart?symbol=AAPL&range=1y&entry=230&stop=220&target=250`. Charts always use Yahoo data.
+
 ## Live trading
 
 Broker calls use the paper account unless both `ALPACA_PAPER=false` and `ALPACA_LIVE_TRADING_CONFIRM=yes` are set, exactly. Either one alone keeps the paper account and prints a warning.
