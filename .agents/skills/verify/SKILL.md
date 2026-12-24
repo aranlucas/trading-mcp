@@ -69,4 +69,4 @@ ls "$EVIDENCE"; echo "evidence kept: $EVIDENCE"
 
 ## Report
 
-Give each command, its exit code or status and the output that proves the change. Say that the broker, Finviz and Yahoo were fixtures. Live provider data, price history over REST, the container image and the deployed API are not covered.
+Give each command, its exit code or status and the output that proves the change. Say that the broker, Finviz and Yahoo were fixtures. Live provider data, the container image and the deployed API are not covered.

@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Price chart</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --surface: #ffffff;
+        --ink: #191919;
+        --muted: #666666;
+        --grid: #e7e7e7;
+        --up: #008a17;
+        --down: #dc3c3d;
+        --volume: #b8b8b8;
+        --sma20: #f47230;
+        --sma50: #257de0;
+        --sma200: #191919;
+        --rsi: #257de0;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --surface: #191919;
+          --ink: #efefef;
+          --muted: #9c9c9c;
+          --grid: #303030;
+          --up: #0aac23;
+          --down: #eb6263;
+          --volume: #5a5a5a;
+          --sma20: #e76624;
+          --sma50: #338ced;
+          --sma200: #efefef;
+          --rsi: #338ced;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0 auto;
+        max-width: 1280px;
+        padding: 16px;
+        background: var(--surface);
+        color: var(--ink);
+        font:
+          14px/1.5 system-ui,
+          sans-serif;
+      }
+      form {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        align-items: end;
+      }
+      label {
+        display: grid;
+        gap: 2px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      input,
+      select,
+      button {
+        height: 36px;
+        padding: 0 10px;
+        border: 1px solid var(--muted);
+        border-radius: 6px;
+        background: var(--surface);
+        color: var(--ink);
+        font: inherit;
+        font-size: 14px;
+      }
+      input {
+        width: 104px;
+      }
+      button {
+        background: var(--ink);
+        color: var(--surface);
+        cursor: pointer;
+      }
+      h1 {
+        margin: 20px 0 0;
+        font-size: 22px;
+      }
+      #status,
+      footer {
+        margin: 0;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      #readout {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 2px 16px;
+        min-height: 44px;
+        margin: 12px 0 4px;
+        font-variant-numeric: tabular-nums;
+      }
+      #readout div {
+        display: flex;
+        gap: 5px;
+        align-items: center;
+      }
+      #readout dt {
+        color: var(--muted);
+      }
+      #readout dd {
+        margin: 0;
+        font-weight: 600;
+      }
+      #readout i {
+        width: 14px;
+        height: 2px;
+      }
+      footer {
+        margin-top: 16px;
+      }
+      #chart {
+        height: 620px;
+      }
+      details {
+        margin: 12px 0;
+      }
+      .scroll {
+        max-height: 400px;
+        overflow: auto;
+      }
+      table {
+        border-collapse: collapse;
+        font-variant-numeric: tabular-nums;
+      }
+      th,
+      td {
+        padding: 4px 12px;
+        border-bottom: 1px solid var(--grid);
+        text-align: right;
+        white-space: nowrap;
+      }
+      [hidden] {
+        display: none !important;
+      }
+    </style>
+    <script type="module" src="/api/chart/assets/chart.js"></script>
+  </head>
+  <body>
+    <form method="get" action="/api/chart">
+      <label>Symbol <input name="symbol" required maxlength="15" placeholder="AAPL" /></label>
+      <label>
+        Range
+        <select name="range">
+          <option value="3m">3 months</option>
+          <option value="6m">6 months</option>
+          <option value="1y" selected>1 year</option>
+          <option value="2y">2 years</option>
+          <option value="5y">5 years</option>
+        </select>
+      </label>
+      <label>Entry <input name="entry" type="number" min="0" step="any" /></label>
+      <label>Stop <input name="stop" type="number" min="0" step="any" /></label>
+      <label>Target <input name="target" type="number" min="0" step="any" /></label>
+      <button>Show chart</button>
+    </form>
+    <h1 id="title">Price chart</h1>
+    <p id="status" role="status">Enter a symbol to see its daily chart.</p>
+    <main id="result" hidden>
+      <dl id="readout"></dl>
+      <div id="chart"></div>
+      <details id="data">
+        <summary>Show the numbers</summary>
+        <div class="scroll"><table></table></div>
+      </details>
+    </main>
+    <footer>
+      Research only, not investment advice. TradingView Lightweight Charts™ Copyright (с) 2025
+      TradingView, Inc. <a href="https://www.tradingview.com/">https://www.tradingview.com/</a>
+    </footer>
+  </body>
+</html>

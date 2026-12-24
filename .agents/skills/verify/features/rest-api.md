@@ -8,6 +8,7 @@ The screener serves the same market data as JSON over HTTP, for scripts and dash
 - One quote, several quotes, an unknown symbol
 - Scan by criteria
 - Gainers and losers
+- Price chart page and its data
 - Invalid input
 - No access for web pages on other origins
 
@@ -48,6 +49,15 @@ Get the movers. `AAPL` is the only gainer and `MSFT` the only loser:
 get 'screener/movers/gainers?limit=3'; get screener/movers/losers
 ```
 
+Get the chart data. Expect 200 with `AAPL`, a last close of 105 and no missing `sma200`. Then an unknown symbol: 404. Then an unknown range: 400:
+
+```sh
+curl -s "$API/chart/data/aapl?range=1y" | jq -c '{symbol, bars: (.bars | length), last: .bars[-1].close, missing: ([.bars[] | select(.sma200 == null)] | length)}' | tee -a "$EVIDENCE/rest.txt"
+get chart/data/NOTREAL99; curl -s -o /dev/null -w '%{http_code}\n' "$API/chart/data/aapl?range=9y"
+```
+
+Open `$API/chart?symbol=AAPL&range=1y&entry=105&stop=98&target=120` in a browser. Expect candles, three averages, volume and RSI panes, and lines at the three prices.
+
 Ask as a web page on another origin. Expect `no CORS header`:
 
 ```sh
@@ -63,4 +73,4 @@ grep "^market-fixture" "$EVIDENCE/screener.log" | sort | uniq -c
 ## Gotchas
 
 - `/api/health` probes real providers. In this run the fixture refuses them, so it is not a useful check.
-- The fixture has no price history. `pnpm test:e2e` covers a scan that uses moving averages.
+- The fixture has price history for `AAPL` only. `pnpm test:e2e` covers a scan that uses moving averages.
