@@ -18,7 +18,7 @@ pnpm dev:screener  # REST server through Portless; it prints the URL
 pnpm run check     # everything CI runs except the Docker build
 ```
 
-[`.env.schema`](.env.schema) lists every variable. The `pnpm dev` commands get keys from Infisical through `devsecrets`, a script in the maintainer's homelab repo. Without it, set `NO_DEVSECRETS=true` and use an ignored `.env.local`. Built servers read only the process environment.
+[`.env.schema`](.env.schema) lists every variable. The `pnpm dev` commands get keys from Infisical through Varlock's plugin, using a login in the macOS Keychain (set up in the maintainer's homelab repo). Without that login, set `NO_INFISICAL=true` and use an ignored `.env.local`. Built servers read only the process environment.
 
 An MCP client launches the built server with `node /absolute/path/to/packages/mcp/dist/index.js`, with credentials in the child environment. Alpaca credentials are required for MCP quotes, technicals, portfolio and orders.
 
