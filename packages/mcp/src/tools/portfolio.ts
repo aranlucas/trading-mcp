@@ -1,7 +1,7 @@
 import { toolError } from "./result.js";
 // Portfolio and account tools
 
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { alpaca as alpacaProvider } from "@trading/core";
 
@@ -25,7 +25,7 @@ export function registerPortfolioTools(
     {
       title: "Get Account",
       description: "Get account information including buying power and equity",
-      inputSchema: {},
+      inputSchema: z.object({}),
       annotations: { readOnlyHint: true },
     },
     async () => {
@@ -51,7 +51,7 @@ export function registerPortfolioTools(
     {
       title: "Get Portfolio",
       description: "Get portfolio summary with positions and P&L",
-      inputSchema: {},
+      inputSchema: z.object({}),
       annotations: { readOnlyHint: true },
     },
     async () => {
@@ -77,9 +77,9 @@ export function registerPortfolioTools(
     {
       title: "Get Positions",
       description: "Get all open positions with current values",
-      inputSchema: {
+      inputSchema: z.object({
         symbol: z.string().optional().describe("Filter by symbol (optional)"),
-      },
+      }),
       annotations: { readOnlyHint: true },
     },
     async ({ symbol }) => {

@@ -22,6 +22,8 @@ pnpm run check     # everything CI runs except the Docker build
 
 An MCP client launches the built server with `node /absolute/path/to/packages/mcp/dist/index.js`, with credentials in the child environment. Alpaca credentials are required for MCP quotes, technicals, portfolio and orders.
 
+The server also offers [skills](packages/mcp/skills) through MCP's [Skills extension](https://modelcontextprotocol.io/extensions/skills/overview): `position-sizing` and `scaling-plan`. In Claude Code they appear under `/` as `<server name>:<skill>`. Clients without the extension get the tools only. To add one, create `packages/mcp/skills/<name>/SKILL.md` with the same `name` in its frontmatter, and list it in `packages/mcp/e2e/skills.e2e.ts`.
+
 The REST API (`/api`, described at `/api/openapi.json`) uses keyless Yahoo data by default; `SCREENER_PROVIDER=alpaca` switches screening. It has no application-level authentication, and cross-origin browsers need `CORS_ALLOWED_ORIGINS`.
 
 Open `/api/chart` for a daily candlestick chart with volume, moving averages and RSI. The address holds the symbol, range and any price levels, so it can be shared: `/api/chart?symbol=AAPL&range=1y&entry=230&stop=220&target=250`. Charts always use Yahoo data.

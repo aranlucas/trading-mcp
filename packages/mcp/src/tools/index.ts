@@ -1,6 +1,6 @@
 // Tool registration index
 
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { registerMarketTools } from "./market.js";
 import { registerPortfolioTools } from "./portfolio.js";
 import { registerOrderTools } from "./orders.js";

@@ -1,7 +1,5 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
+import { Client } from "@modelcontextprotocol/client";
+import { McpServer, InMemoryTransport } from "@modelcontextprotocol/server";
 import { z } from "zod";
 
 export async function connectTestTools(register: (server: McpServer) => void) {
@@ -16,8 +14,8 @@ export async function connectTestTools(register: (server: McpServer) => void) {
     listed.tools.map((tool) => [
       tool.name,
       {
-        handler: async (args: Record<string, z.infer<ReturnType<typeof z.json>>>) =>
-          CallToolResultSchema.parse(await client.callTool({ name: tool.name, arguments: args })),
+        handler: (args: Record<string, z.infer<ReturnType<typeof z.json>>>) =>
+          client.callTool({ name: tool.name, arguments: args }),
       },
     ]),
   );

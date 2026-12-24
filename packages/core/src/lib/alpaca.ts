@@ -185,6 +185,8 @@ export async function getBars(
       start: new Date(0),
       sort: "desc",
       limit: count.data,
+      // The API defaults to raw prices, which turn a stock split into a price crash or spike.
+      adjustment: "split",
     },
     // The request limit is a page size; the SDK otherwise collects every available page.
     { maxPerSymbol: count.data },

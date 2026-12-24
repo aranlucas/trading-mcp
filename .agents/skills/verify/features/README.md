@@ -4,6 +4,7 @@
 | --- | --- |
 | [orders.md](orders.md) | Placing an order, order limits, paper and live mode, missing keys |
 | [screeners.md](screeners.md) | MCP tool list, Finviz screens, an empty screen, a refused one |
+| [skills.md](skills.md) | Listing and reading the skills the MCP server offers |
 | [rest-api.md](rest-api.md) | Status, quotes, scan, movers, invalid input, cross-origin access |
 
 ## Baseline preconditions

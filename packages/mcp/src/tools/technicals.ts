@@ -1,7 +1,7 @@
 import { toolError } from "./result.js";
 // Technical analysis tools
 
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import {
   analyzeHistory,
@@ -28,9 +28,9 @@ export function registerTechnicalTools(
       title: "Get Technical Indicators",
       description:
         "Calculate technical indicators (RSI, MACD, SMA, EMA, Bollinger Bands) for a symbol",
-      inputSchema: {
+      inputSchema: z.object({
         symbol: z.string().describe("Stock ticker symbol"),
-      },
+      }),
       annotations: { readOnlyHint: true },
     },
     async ({ symbol }) => {
@@ -75,9 +75,9 @@ export function registerTechnicalTools(
     {
       title: "Get Trading Signals",
       description: "Generate trading signals based on technical analysis",
-      inputSchema: {
+      inputSchema: z.object({
         symbol: z.string().describe("Stock ticker symbol"),
-      },
+      }),
       annotations: { readOnlyHint: true },
     },
     async ({ symbol }) => {
