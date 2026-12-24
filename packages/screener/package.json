@@ -45,6 +45,7 @@
     "@hono/node-server": "2.1.13",
     "@hono/zod-openapi": "1.6.5",
     "@trading/core": "workspace:*",
+    "bottleneck": "2.19.5",
     "hono": "5.0.5",
     "zod": "4.6.7"
   },

@@ -304,6 +304,9 @@ importers:
       '@trading/core':
         specifier: workspace:*
         version: link:../core
+      bottleneck:
+        specifier: 2.19.5
+        version: 2.19.5
       hono:
         specifier: 5.0.5
         version: 5.0.5

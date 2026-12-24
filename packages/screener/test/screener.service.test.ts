@@ -1,4 +1,5 @@
-import type { Bar, Quote } from "@trading/core";
+import { apiLogger, type Bar, type Quote } from "@trading/core";
+import { setTimeout } from "node:timers/promises";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 // Generate bars with a deterministic RSI tendency.
@@ -354,6 +355,82 @@ describe("ScreenerService", () => {
     vi.mocked(alpaca.getBars).mockResolvedValue([]);
     expect(await screener.scan({ symbols: ["AAPL"] })).toHaveLength(1);
     expect(alpaca.getBars).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {
+      name: "scan",
+      run: (symbols: string[]) => screener.scan({ symbols, minRsi: 0 }),
+    },
+    { name: "getSignals", run: (symbols: string[]) => screener.getSignals(symbols) },
+  ])("$name fetches history concurrently and keeps symbol order", async ({ run }) => {
+    const first = Promise.withResolvers<Bar[]>();
+    const second = Promise.withResolvers<Bar[]>();
+    alpaca.getBars.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+
+    const pending = run(["AAPL", "INTC"]);
+    // The second request must start while the first is still unanswered.
+    await vi.waitFor(() => expect(alpaca.getBars).toHaveBeenCalledTimes(2));
+
+    second.resolve(mockBarsOversold);
+    await second.promise;
+    first.resolve(mockBarsOversold);
+
+    expect((await pending).map(({ symbol }) => symbol)).toEqual(["AAPL", "INTC"]);
+  });
+
+  it("shares a cap of 10 history requests across overlapping calls and still answers for every symbol", async () => {
+    const symbols = Array.from({ length: 100 }, (_, i) => `S${i}`);
+    const base = mockSnapshots.get("AAPL")!;
+    alpaca.getSnapshots.mockResolvedValueOnce(
+      new Map(symbols.map((symbol) => [symbol, { ...base, symbol }])),
+    );
+
+    const release = Promise.withResolvers<Bar[]>();
+    alpaca.getBars.mockReturnValue(release.promise);
+
+    const pending = Promise.all([
+      screener.scan({ symbols, minRsi: 0 }),
+      screener.getSignals(symbols),
+    ]);
+
+    await vi.waitFor(() => expect(alpaca.getBars).toHaveBeenCalledTimes(10));
+    // Nothing has been answered yet; allow time for any request beyond the cap to start.
+    await setTimeout(50);
+    expect(alpaca.getBars).toHaveBeenCalledTimes(10);
+
+    release.resolve(mockBarsOversold);
+    const [results, signals] = await pending;
+
+    expect(alpaca.getBars).toHaveBeenCalledTimes(200);
+    expect(results.map(({ symbol }) => symbol)).toEqual(symbols);
+    expect(signals.map(({ symbol }) => symbol)).toEqual(symbols);
+  });
+
+  it.each([
+    {
+      name: "scan",
+      run: (symbols: string[]) => screener.scan({ symbols, minRsi: 0 }),
+    },
+    { name: "getSignals", run: (symbols: string[]) => screener.getSignals(symbols) },
+  ])("$name logs a symbol whose history request fails and keeps the others", async ({ run }) => {
+    const warn = vi.spyOn(apiLogger, "warn").mockImplementation(() => {});
+
+    // Provider errors can hold the request, including its API keys.
+    const failure = Object.assign(new Error("too many requests"), {
+      request: { headers: { "APCA-API-SECRET-KEY": "synthetic-secret" } },
+    });
+
+    alpaca.getBars.mockRejectedValueOnce(failure).mockResolvedValueOnce(mockBarsOversold);
+
+    const results = await run(["AAPL", "INTC"]);
+
+    expect(results.map(({ symbol }) => symbol)).toEqual(["INTC"]);
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      { symbol: "AAPL", errorName: "Error", error: "too many requests" },
+      expect.any(String),
+    );
+    warn.mockRestore();
   });
 
   it("treats a measured zero SMA as available", async () => {

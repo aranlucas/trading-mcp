@@ -1,10 +1,5 @@
-import {
-  forEachSequential,
-  analyzeHistory,
-  quoteChange,
-  type Quote,
-  type Signal,
-} from "@trading/core";
+import Bottleneck from "bottleneck";
+import { analyzeHistory, apiLogger, quoteChange, type Quote, type Signal } from "@trading/core";
 import { getMarketDataClient, type MarketDataClient } from "./market-data.js";
 
 import type { MatchReason, ScanCriteria, ScanResult, MoverResult } from "../contracts.js";
@@ -14,6 +9,11 @@ export { ScanCriteriaSchema, ScanResultSchema, MoverResultSchema } from "../cont
 export type { ScanCriteria, ScanResult } from "../contracts.js";
 
 type HistoryAnalysis = ReturnType<typeof analyzeHistory>;
+
+type LoadedHistory = { closes: number[]; analysis: HistoryAnalysis };
+
+// Shared by every request in the process, so overlapping scans cannot multiply the burst.
+const historyLimiter = new Bottleneck({ maxConcurrent: 10 });
 
 type ScanTechnicals = {
   rsi: number | undefined;
@@ -171,19 +171,36 @@ export class ScreenerService {
 
   async scan(criteria: ScanCriteria): Promise<ScanResult[]> {
     const symbols = criteria.symbols ?? this.defaultUniverse;
-    const results: ScanResult[] = [];
-
     const quotes = await this.marketData.getSnapshots(symbols);
 
-    await forEachSequential([...quotes], async ([symbol, quote]) => {
-      const result = await this.scanQuote(symbol, quote, criteria);
+    // History is one request per symbol, so fetch concurrently. Promise.all keeps quote order.
+    const results = await Promise.all(
+      Array.from(quotes, ([symbol, quote]) => this.scanQuote(symbol, quote, criteria)),
+    );
 
-      if (result) {
-        results.push(result);
-      }
-    });
+    return results.filter((result) => result !== null);
+  }
 
-    return results;
+  // Null means the symbol must be left out: its history could not be fetched or analyzed.
+  private async loadHistory(symbol: string): Promise<LoadedHistory | null> {
+    try {
+      const bars = await historyLimiter.schedule(() => this.marketData.getBars(symbol, 60));
+      const closes = bars.map((bar) => bar.c);
+
+      return { closes, analysis: analyzeHistory(closes) };
+    } catch (error) {
+      // Provider errors can carry the request and its credentials, so log only name and message.
+      apiLogger.warn(
+        {
+          symbol,
+          errorName: error instanceof Error ? error.name : "unknown",
+          error: error instanceof Error ? error.message : "Non-error value thrown",
+        },
+        "Symbol left out of screener results: price history unavailable",
+      );
+
+      return null;
+    }
   }
 
   private async scanQuote(
@@ -199,19 +216,20 @@ export class ScreenerService {
     let history: HistoryAnalysis | undefined;
 
     if (needsTechnicals(criteria)) {
-      try {
-        const bars = await this.marketData.getBars(symbol, 60);
-        history = analyzeHistory(bars.map((bar) => bar.c));
-        const data = toTechnicals(quote.price, history);
+      const loaded = await this.loadHistory(symbol);
 
-        if (!matchesTechnicals(data, criteria)) {
-          return null;
-        }
-
-        technicals = data;
-      } catch {
+      if (!loaded) {
         return null;
       }
+
+      history = loaded.analysis;
+      const data = toTechnicals(quote.price, history);
+
+      if (!matchesTechnicals(data, criteria)) {
+        return null;
+      }
+
+      technicals = data;
     }
 
     return {
@@ -262,52 +280,53 @@ export class ScreenerService {
   }
 
   async getSignals(symbols: string[]): Promise<Signal[]> {
+    const signals = await Promise.all(symbols.map((symbol) => this.signalsFor(symbol)));
+
+    return signals.flat();
+  }
+
+  private async signalsFor(symbol: string): Promise<Signal[]> {
     const signals: Signal[] = [];
 
-    await forEachSequential(symbols, async (symbol) => {
-      try {
-        const bars = await this.marketData.getBars(symbol, 60);
-        const closes = bars.map((b) => b.c);
+    const history = await this.loadHistory(symbol);
 
-        if (closes.length < 20) {
-          return;
-        }
+    if (!history || history.closes.length < 20) {
+      return signals;
+    }
 
-        const currentPrice = closes.at(-1) ?? 0;
-        const { rsi14: rsi, sma20, sma50 } = analyzeHistory(closes);
+    const currentPrice = history.closes.at(-1) ?? 0;
+    const { rsi14: rsi, sma20, sma50 } = history.analysis;
 
-        if (rsi !== null && rsi < 30) {
-          signals.push({
-            symbol,
-            type: "RSI_OVERSOLD",
-            direction: "bullish",
-            strength: (30 - rsi) / 30,
-            timestamp: new Date().toISOString(),
-            description: `RSI at ${rsi.toFixed(1)} - oversold`,
-          });
-        } else if (rsi !== null && rsi > 70) {
-          signals.push({
-            symbol,
-            type: "RSI_OVERBOUGHT",
-            direction: "bearish",
-            strength: (rsi - 70) / 30,
-            timestamp: new Date().toISOString(),
-            description: `RSI at ${rsi.toFixed(1)} - overbought`,
-          });
-        }
+    if (rsi !== null && rsi < 30) {
+      signals.push({
+        symbol,
+        type: "RSI_OVERSOLD",
+        direction: "bullish",
+        strength: (30 - rsi) / 30,
+        timestamp: new Date().toISOString(),
+        description: `RSI at ${rsi.toFixed(1)} - oversold`,
+      });
+    } else if (rsi !== null && rsi > 70) {
+      signals.push({
+        symbol,
+        type: "RSI_OVERBOUGHT",
+        direction: "bearish",
+        strength: (rsi - 70) / 30,
+        timestamp: new Date().toISOString(),
+        description: `RSI at ${rsi.toFixed(1)} - overbought`,
+      });
+    }
 
-        if (sma20 !== null && sma50 !== null && currentPrice > sma20 && sma20 > sma50) {
-          signals.push({
-            symbol,
-            type: "MA_BULLISH_ALIGNMENT",
-            direction: "bullish",
-            strength: 0.7,
-            timestamp: new Date().toISOString(),
-            description: "Price > SMA20 > SMA50",
-          });
-        }
-      } catch {}
-    });
+    if (sma20 !== null && sma50 !== null && currentPrice > sma20 && sma20 > sma50) {
+      signals.push({
+        symbol,
+        type: "MA_BULLISH_ALIGNMENT",
+        direction: "bullish",
+        strength: 0.7,
+        timestamp: new Date().toISOString(),
+        description: "Price > SMA20 > SMA50",
+      });
+    }
 
     return signals;
   }
