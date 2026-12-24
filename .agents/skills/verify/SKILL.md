@@ -39,7 +39,7 @@ doctor() {
   portless doctor > "$EVIDENCE/portless.txt" && echo "ok: proxy is ours" || echo "FAIL: proxy, read $EVIDENCE/portless.txt"
   portless list --json | jq -e --argjson pid $SCREENER '.routes | length == 1 and .[0].pid == $pid' > /dev/null && echo "ok: route is ours" || echo "FAIL: route"
   curl -s $API | grep -q '"name":"trading-screener"' && echo "ok: status" || echo "FAIL: status, read $EVIDENCE/screener.log"
-  for p in core mcp screener; do [ -f packages/$p/dist/index.js ] && [ -z "$(find packages/$p/src packages/$p/package.json -newer packages/$p/dist/index.js)" ] && echo "ok: $p build" || echo "FAIL: $p build is missing or older than its source"; done
+  for p in core mcp screener; do [ -f packages/$p/dist/index.js ] && [ -z "$(find packages/$p/src packages/$p/package.json tsconfig.base.json pnpm-lock.yaml -newer packages/$p/dist/index.js)" ] && echo "ok: $p build" || echo "FAIL: $p build is missing or older than its source"; done
   echo "source: $(git rev-parse --short HEAD), $(git status --short | wc -l | tr -d ' ') uncommitted files, node $(node --version)"
 }
 doctor
