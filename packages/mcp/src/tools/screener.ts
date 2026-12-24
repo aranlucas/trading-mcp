@@ -1,7 +1,7 @@
 import { toolError } from "./result.js";
 // Screener tools - find stocks by criteria
 
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import {
   finviz as finvizProvider,
@@ -54,9 +54,9 @@ export function registerScreenerTools(
     {
       title: "Get Top Gainers",
       description: "Get stocks with the biggest gains today",
-      inputSchema: {
+      inputSchema: z.object({
         limit: z.number().min(1).max(50).default(20).describe("Number of results"),
-      },
+      }),
       annotations: { readOnlyHint: true },
     },
     async ({ limit }) => {
@@ -109,9 +109,9 @@ export function registerScreenerTools(
     {
       title: "Get Top Losers",
       description: "Get stocks with the biggest losses today",
-      inputSchema: {
+      inputSchema: z.object({
         limit: z.number().min(1).max(50).default(20).describe("Number of results"),
-      },
+      }),
       annotations: { readOnlyHint: true },
     },
     async ({ limit }) => {
@@ -164,9 +164,9 @@ export function registerScreenerTools(
     {
       title: "Get Oversold Stocks",
       description: "Get stocks with RSI below 30 (potentially undervalued)",
-      inputSchema: {
+      inputSchema: z.object({
         limit: z.number().min(1).max(50).default(20).describe("Number of results"),
-      },
+      }),
       annotations: { readOnlyHint: true },
     },
     async ({ limit }) => {
@@ -199,9 +199,9 @@ export function registerScreenerTools(
     {
       title: "Get Overbought Stocks",
       description: "Get stocks with RSI above 70 (potentially overvalued)",
-      inputSchema: {
+      inputSchema: z.object({
         limit: z.number().min(1).max(50).default(20).describe("Number of results"),
-      },
+      }),
       annotations: { readOnlyHint: true },
     },
     async ({ limit }) => {
@@ -234,9 +234,9 @@ export function registerScreenerTools(
     {
       title: "Get Unusual Volume",
       description: "Get stocks with unusually high trading volume",
-      inputSchema: {
+      inputSchema: z.object({
         limit: z.number().min(1).max(50).default(20).describe("Number of results"),
-      },
+      }),
       annotations: { readOnlyHint: true },
     },
     async ({ limit }) => {
@@ -269,9 +269,9 @@ export function registerScreenerTools(
     {
       title: "Get New 52-Week Highs",
       description: "Get stocks hitting new 52-week highs",
-      inputSchema: {
+      inputSchema: z.object({
         limit: z.number().min(1).max(50).default(20).describe("Number of results"),
-      },
+      }),
       annotations: { readOnlyHint: true },
     },
     async ({ limit }) => {
@@ -304,9 +304,9 @@ export function registerScreenerTools(
     {
       title: "Get New 52-Week Lows",
       description: "Get stocks hitting new 52-week lows",
-      inputSchema: {
+      inputSchema: z.object({
         limit: z.number().min(1).max(50).default(20).describe("Number of results"),
-      },
+      }),
       annotations: { readOnlyHint: true },
     },
     async ({ limit }) => {
@@ -339,9 +339,9 @@ export function registerScreenerTools(
     {
       title: "Get Most Volatile",
       description: "Get stocks with highest volatility",
-      inputSchema: {
+      inputSchema: z.object({
         limit: z.number().min(1).max(50).default(20).describe("Number of results"),
-      },
+      }),
       annotations: { readOnlyHint: true },
     },
     async ({ limit }) => {
@@ -374,9 +374,9 @@ export function registerScreenerTools(
     {
       title: "Get Trending Tickers",
       description: "Get currently trending stock tickers",
-      inputSchema: {
+      inputSchema: z.object({
         limit: z.number().min(1).max(50).default(20).describe("Number of results"),
-      },
+      }),
       annotations: { readOnlyHint: true },
     },
     async ({ limit }) => {
@@ -410,9 +410,9 @@ export function registerScreenerTools(
     {
       title: "Search Symbols",
       description: "Search for stock symbols by name or ticker",
-      inputSchema: {
+      inputSchema: z.object({
         query: z.string().describe("Search query (company name or ticker)"),
-      },
+      }),
       annotations: { readOnlyHint: true },
     },
     async ({ query }) => {

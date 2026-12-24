@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { connectTestTools, ToolTextSchema } from "./mcp-test-client.js";
 
 const orderId = "00000000-0000-4000-8000-000000000001";

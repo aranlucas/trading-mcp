@@ -1,7 +1,7 @@
 import { toolError } from "./result.js";
 // Order management tools
 
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { alpaca as alpacaProvider, toPublicError } from "@trading/core";
 
@@ -31,7 +31,7 @@ export function registerOrderTools(
       title: "Place Order",
       description:
         "Place a buy or sell order for a stock. Results include accountMode (paper or live). Orders above the configured per-order share and dollar limits are refused before submission. Every order carries a clientOrderId (generated when omitted). If the result is submit_unconfirmed, the order may exist: check get_order_by_client_id before retrying, and retry only with the same clientOrderId.",
-      inputSchema: {
+      inputSchema: z.object({
         symbol: z.string().describe("Stock ticker symbol"),
         side: z.enum(["buy", "sell"]).describe("Order side"),
         quantity: z.number().positive().describe("Number of shares"),
@@ -54,7 +54,7 @@ export function registerOrderTools(
         clientOrderId: alpacaProvider.ClientOrderIdSchema.optional().describe(
           "Unique ID for this order (letters, digits, . _ : -; max 128). Reuse it when retrying: the broker rejects a duplicate ID, so a retry cannot create a second order. Generated when omitted.",
         ),
-      },
+      }),
     },
     async ({
       symbol,
@@ -119,9 +119,9 @@ export function registerOrderTools(
       title: "Get Order by Client Order ID",
       description:
         "Look up an order by the clientOrderId it was submitted with, e.g. to reconcile a submit_unconfirmed result before retrying",
-      inputSchema: {
+      inputSchema: z.object({
         clientOrderId: alpacaProvider.ClientOrderIdSchema.describe("Client order ID"),
-      },
+      }),
       annotations: { readOnlyHint: true },
     },
     async ({ clientOrderId }) => {
@@ -147,9 +147,9 @@ export function registerOrderTools(
     {
       title: "Get Order",
       description: "Get the status of an order by ID",
-      inputSchema: {
+      inputSchema: z.object({
         orderId: alpacaProvider.OrderIdSchema.describe("Order ID (a UUID)"),
-      },
+      }),
       annotations: { readOnlyHint: true },
     },
     async ({ orderId }) => {
@@ -175,9 +175,9 @@ export function registerOrderTools(
     {
       title: "List Orders",
       description: "List orders by status",
-      inputSchema: {
+      inputSchema: z.object({
         status: z.enum(["open", "closed", "all"]).default("open").describe("Order status filter"),
-      },
+      }),
       annotations: { readOnlyHint: true },
     },
     async ({ status }) => {
@@ -204,9 +204,9 @@ export function registerOrderTools(
       title: "Cancel Order",
       description:
         "Request cancellation of an open order. Acceptance does not confirm cancellation; use get_order to check broker status. The order may still fill.",
-      inputSchema: {
+      inputSchema: z.object({
         orderId: alpacaProvider.OrderIdSchema.describe("Order ID to cancel (a UUID)"),
-      },
+      }),
     },
     async ({ orderId }) => {
       const accountMode = alpaca.getAccountMode();

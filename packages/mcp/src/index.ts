@@ -27,12 +27,12 @@ Object.assign(console, {
 });
 
 async function main() {
-  const { StdioServerTransport } = await import("@modelcontextprotocol/sdk/server/stdio.js");
-  const { createServer } = await import("./server.js");
-  const server = createServer();
-  const transport = new StdioServerTransport();
+  const { serveStdio } = await import("@modelcontextprotocol/server/stdio");
+  const { createServerFactory } = await import("./server.js");
 
-  await server.connect(transport);
+  serveStdio(await createServerFactory(), {
+    onerror: (error) => console.error("MCP connection error:", error),
+  });
 
   // Log to stderr (stdout is reserved for MCP protocol)
   console.error("Trading MCP server running on stdio");
