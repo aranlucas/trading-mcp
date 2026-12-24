@@ -50,7 +50,7 @@
       "oxfmt"
     ],
     "**/*.{json,yml,yaml,md}": [
-      "oxfmt"
+      "oxfmt --no-error-on-unmatched-pattern"
     ]
   },
   "engines": {
