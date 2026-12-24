@@ -45,7 +45,8 @@ export function registerMarketTools(
     "get_bars",
     {
       title: "Get Price Bars",
-      description: "Get historical OHLCV price bars for a symbol",
+      description:
+        "Get historical OHLCV price bars for a symbol, adjusted for splits but not dividends",
       inputSchema: {
         symbol: z.string().describe("Stock ticker symbol"),
         timeframe: z

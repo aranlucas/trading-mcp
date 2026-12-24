@@ -147,6 +147,28 @@ describe("Alpaca history through the installed SDK", () => {
     expect(transport).toHaveBeenCalledTimes(1);
   });
 
+  it("compares a split-day price with the previous close on the same share basis", async () => {
+    // A 10-for-1 split between two sessions. Alpaca serves raw prices unless the request asks otherwise.
+    transport.mockImplementation(
+      mockFetch([
+        {
+          path: "/v2/stocks/bars",
+          respond: ({ url }) => ({
+            bars: {
+              TEST: [
+                bar("2026-01-05", 105),
+                bar("2026-01-02", url.searchParams.get("adjustment") === "split" ? 100 : 1000),
+              ],
+            },
+            next_page_token: null,
+          }),
+        },
+      ]),
+    );
+
+    expect(await getQuote("TEST")).toMatchObject({ price: 105, close: 100, changePercent: 5 });
+  });
+
   it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 10001])(
     "rejects invalid bar count %s before requesting data",
     async (limit) => {
