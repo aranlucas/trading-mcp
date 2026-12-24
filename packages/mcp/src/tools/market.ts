@@ -1,7 +1,7 @@
 import { toolError } from "./result.js";
 // Market data tools
 
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { alpaca as alpacaProvider } from "@trading/core";
 
@@ -23,9 +23,9 @@ export function registerMarketTools(
       title: "Get Stock Quote",
       description:
         "Get the latest available Alpaca daily-bar snapshot with observation time and data provenance. This is not a live trade tick; unavailable fields are null.",
-      inputSchema: {
+      inputSchema: z.object({
         symbol: z.string().describe("Stock ticker symbol (e.g., AAPL, GOOGL)"),
-      },
+      }),
       annotations: { readOnlyHint: true },
     },
     async ({ symbol }) => {
@@ -47,14 +47,14 @@ export function registerMarketTools(
       title: "Get Price Bars",
       description:
         "Get historical OHLCV price bars for a symbol, adjusted for splits but not dividends",
-      inputSchema: {
+      inputSchema: z.object({
         symbol: z.string().describe("Stock ticker symbol"),
         timeframe: z
           .enum(["1Min", "5Min", "15Min", "1Hour", "1Day"])
           .default("1Day")
           .describe("Bar timeframe"),
         limit: z.number().min(1).max(1000).default(100).describe("Number of bars"),
-      },
+      }),
       annotations: { readOnlyHint: true },
     },
     async ({ symbol, timeframe, limit }) => {
@@ -75,7 +75,7 @@ export function registerMarketTools(
     {
       title: "Get Market Status",
       description: "Check if the market is currently open and get session times",
-      inputSchema: {},
+      inputSchema: z.object({}),
       annotations: { readOnlyHint: true },
     },
     async () => {

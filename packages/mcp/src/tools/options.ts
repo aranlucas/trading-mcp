@@ -1,7 +1,7 @@
 import { toolError } from "./result.js";
 // Options tools - get options chain data
 
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { yahoo as yahooProvider, type YahooOptionContract } from "@trading/core";
 
@@ -48,9 +48,9 @@ export function registerOptionsTools(
       title: "Get Options Chain",
       description:
         "Get every call and put for the nearest expiration, plus the list of all expiration dates. Use get_options_expiration for a later date. Includes implied volatility, not greeks",
-      inputSchema: {
+      inputSchema: z.object({
         symbol: z.string().describe("Stock ticker symbol (e.g., AAPL, NVDA)"),
-      },
+      }),
       annotations: { readOnlyHint: true },
     },
     async ({ symbol }) => {
@@ -101,10 +101,10 @@ export function registerOptionsTools(
     {
       title: "Get Options for Expiration",
       description: "Get options chain for a specific expiration date",
-      inputSchema: {
+      inputSchema: z.object({
         symbol: z.string().describe("Stock ticker symbol"),
         expiration: z.string().describe("Expiration date (YYYY-MM-DD format)"),
-      },
+      }),
       annotations: { readOnlyHint: true },
     },
     async ({ symbol, expiration }) => {
@@ -126,10 +126,10 @@ export function registerOptionsTools(
     {
       title: "Get High IV Options",
       description: "Find options with high implied volatility (good for selling premium)",
-      inputSchema: {
+      inputSchema: z.object({
         symbol: z.string().describe("Stock ticker symbol"),
         minIV: z.number().min(0).max(5).default(0.5).describe("Minimum IV threshold (0.5 = 50%)"),
-      },
+      }),
       annotations: { readOnlyHint: true },
     },
     async ({ symbol, minIV }) => {
@@ -203,9 +203,9 @@ export function registerOptionsTools(
       title: "Get Unusual Options Activity",
       description:
         "Find options whose volume exceeds open interest. Contracts trading with zero open interest have no ratio and are listed separately",
-      inputSchema: {
+      inputSchema: z.object({
         symbol: z.string().describe("Stock ticker symbol"),
-      },
+      }),
       annotations: { readOnlyHint: true },
     },
     async ({ symbol }) => {
@@ -289,9 +289,9 @@ export function registerOptionsTools(
     {
       title: "Get Options Summary",
       description: "Get put/call ratio and options activity summary for a symbol",
-      inputSchema: {
+      inputSchema: z.object({
         symbol: z.string().describe("Stock ticker symbol"),
-      },
+      }),
       annotations: { readOnlyHint: true },
     },
     async ({ symbol }) => {
