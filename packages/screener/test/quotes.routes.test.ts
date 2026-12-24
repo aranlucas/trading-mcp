@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { app } from "@/app.js";
 import { createQuotesRoutes } from "@/routes/quotes.js";
 import type { YahooMarketDataSource } from "@/services/market-data.js";
 
@@ -30,6 +31,40 @@ describe("quotesRoutes", () => {
   it("GET /:symbol rejects invalid symbols", async () => {
     const res = await quotesRoutes.request("http://test/aa!pl");
     expect(res.status).toBe(400);
+  });
+
+  it("GET /:symbol answers 404 when Yahoo has no such symbol", async () => {
+    // Use the real Yahoo client: how it represents an unknown symbol is what broke this route.
+    const yahooFetch = vi.fn<typeof fetch>((input) => {
+      const { hostname, pathname, searchParams } = new URL(
+        input instanceof Request ? input.url : input,
+      );
+
+      if (hostname === "finance.yahoo.com") {
+        const headers = { "set-cookie": "A1=test; Domain=.yahoo.com; Path=/; Max-Age=3600" };
+
+        return Promise.resolve(new Response("", { headers }));
+      }
+
+      if (pathname === "/v1/test/getcrumb") {
+        return Promise.resolve(new Response("crumb"));
+      }
+
+      expect(searchParams.get("symbols")).toBe("NOTREAL99");
+
+      return Promise.resolve(Response.json({ quoteResponse: { result: [], error: null } }));
+    });
+
+    vi.stubGlobal("fetch", yahooFetch);
+
+    const res = await app.request("http://test/api/quotes/notreal99");
+
+    expect(res.status).toBe(404);
+    await expect(res.json()).resolves.toEqual({
+      error: "No quote found for NOTREAL99",
+      code: "NOT_FOUND",
+    });
+    vi.unstubAllGlobals();
   });
 
   it("POST /batch uppercases symbols and returns quotes", async () => {

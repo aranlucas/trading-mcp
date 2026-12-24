@@ -3,6 +3,7 @@
 import type { Quote, Signal } from "../types/index.js";
 import { z } from "zod";
 import { load, type CheerioAPI } from "cheerio";
+import { ProviderError } from "../lib/errors.js";
 import { parseQuote, quoteChange } from "../lib/quote.js";
 import {
   FinvizScreenerResultSchema,
@@ -136,6 +137,31 @@ function parseSnapshot(html: string, symbol: string): Quote {
   );
 }
 
+// An empty list means that no stock matched, so a failed request must throw instead of returning one.
+async function fetchScreenerPage(params: URLSearchParams): Promise<string> {
+  const source = { provider: "finviz", operation: "screen" };
+  let response: Response;
+
+  try {
+    response = await fetch(`${FINVIZ_BASE}/screener.ashx?${params.toString()}`, {
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
+      },
+    });
+  } catch (error) {
+    throw new ProviderError({ ...source, message: "Finviz could not be reached.", cause: error });
+  }
+
+  if (!response.ok) {
+    throw new ProviderError({
+      ...source,
+      message: `Finviz refused the screener request (HTTP ${response.status}).`,
+    });
+  }
+
+  return response.text();
+}
+
 export const finviz = {
   name: "finviz" as const,
 
@@ -161,95 +187,81 @@ export const finviz = {
 
   // Screen stocks with Finviz screener
   async screen(filters: FinvizScreenFilters): Promise<FinvizScreenerResult[]> {
-    try {
-      const validatedFilters = FinvizScreenFiltersSchema.parse(filters);
+    const validatedFilters = FinvizScreenFiltersSchema.parse(filters);
 
-      const params = new URLSearchParams();
-      params.set("v", "111"); // Overview view
+    const params = new URLSearchParams();
+    params.set("v", "111"); // Overview view
 
-      // Use 's' param for signals (sorted results), 'f' for filters
-      if (validatedFilters.signal) {
-        params.set("s", validatedFilters.signal);
+    // Use 's' param for signals (sorted results), 'f' for filters
+    if (validatedFilters.signal) {
+      params.set("s", validatedFilters.signal);
+    }
+
+    const filterStr = this.buildFilterString(validatedFilters);
+
+    if (filterStr) {
+      params.set("f", filterStr);
+    }
+
+    const html = await fetchScreenerPage(params);
+
+    const results: FinvizScreenerResult[] = [];
+
+    const rowMatches = [...html.matchAll(/<tr[^>]*class="[^"]*-row[^"]*"[^>]*>([\s\S]*?)<\/tr>/gi)];
+
+    for (const rowMatch of rowMatches) {
+      const row = rowMatch[1];
+
+      if (!row) {
+        continue;
       }
 
-      const filterStr = this.buildFilterString(validatedFilters);
+      const tickerMatch =
+        row.match(/href="quote\.ashx\?t=([A-Za-z0-9.-]+)/i) ??
+        row.match(/class="tab-link">([A-Za-z0-9.-]+)</i);
 
-      if (filterStr) {
-        params.set("f", filterStr);
+      const ticker = tickerMatch?.[1];
+
+      if (!ticker) {
+        continue;
       }
 
-      const response = await fetch(`${FINVIZ_BASE}/screener.ashx?${params.toString()}`, {
-        headers: {
-          "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
-        },
+      const symbol = ticker.toUpperCase();
+
+      const cells = [...row.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)];
+      const companyCell = cells[2]?.[1]?.replaceAll(/<[^>]+>/g, "").trim() ?? "";
+
+      // Values that are missing or unreadable stay undefined rather than becoming zero.
+      const changeMatch = row.match(/([+-]?\d+\.?\d*)%/);
+      const changePercent = changeMatch?.[1] ? parseFloat(changeMatch[1]) : undefined;
+
+      const priceMatch = row.match(/is-(?:positive|negative)">([0-9.]+)</);
+      const price = priceMatch?.[1] ? parseFloat(priceMatch[1]) : undefined;
+
+      const volumeMatch = row.match(/([0-9,]+)<\/a><\/td>\s*$/);
+
+      const volume = volumeMatch?.[1]
+        ? parseInt(volumeMatch[1].replaceAll(",", ""), 10)
+        : undefined;
+
+      const mcMatch = row.match(/>([0-9.]+[BMK])</);
+      const marketCap = mcMatch?.[1] ?? "";
+
+      const parsed = FinvizScreenerResultSchema.safeParse({
+        symbol,
+        company: companyCell,
+        price,
+        changePercent,
+        volume,
+        marketCap,
       });
 
-      const html = await response.text();
-
-      const results: FinvizScreenerResult[] = [];
-
-      const rowMatches = [
-        ...html.matchAll(/<tr[^>]*class="[^"]*-row[^"]*"[^>]*>([\s\S]*?)<\/tr>/gi),
-      ];
-
-      for (const rowMatch of rowMatches) {
-        const row = rowMatch[1];
-
-        if (!row) {
-          continue;
-        }
-
-        const tickerMatch =
-          row.match(/href="quote\.ashx\?t=([A-Za-z0-9.-]+)/i) ??
-          row.match(/class="tab-link">([A-Za-z0-9.-]+)</i);
-
-        const ticker = tickerMatch?.[1];
-
-        if (!ticker) {
-          continue;
-        }
-
-        const symbol = ticker.toUpperCase();
-
-        const cells = [...row.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)];
-        const companyCell = cells[2]?.[1]?.replaceAll(/<[^>]+>/g, "").trim() ?? "";
-
-        // Values that are missing or unreadable stay undefined rather than becoming zero.
-        const changeMatch = row.match(/([+-]?\d+\.?\d*)%/);
-        const changePercent = changeMatch?.[1] ? parseFloat(changeMatch[1]) : undefined;
-
-        const priceMatch = row.match(/is-(?:positive|negative)">([0-9.]+)</);
-        const price = priceMatch?.[1] ? parseFloat(priceMatch[1]) : undefined;
-
-        const volumeMatch = row.match(/([0-9,]+)<\/a><\/td>\s*$/);
-
-        const volume = volumeMatch?.[1]
-          ? parseInt(volumeMatch[1].replaceAll(",", ""), 10)
-          : undefined;
-
-        const mcMatch = row.match(/>([0-9.]+[BMK])</);
-        const marketCap = mcMatch?.[1] ?? "";
-
-        const parsed = FinvizScreenerResultSchema.safeParse({
-          symbol,
-          company: companyCell,
-          price,
-          changePercent,
-          volume,
-          marketCap,
-        });
-
-        if (parsed.success) {
-          results.push(parsed.data);
-        }
+      if (parsed.success) {
+        results.push(parsed.data);
       }
-
-      return results.slice(0, 50);
-    } catch (e) {
-      console.error("Finviz screen error:", e);
-
-      return [];
     }
+
+    return results.slice(0, 50);
   },
 
   buildFilterString(filters: FinvizScreenFilters): string {

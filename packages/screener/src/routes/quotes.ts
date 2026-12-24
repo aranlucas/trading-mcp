@@ -1,5 +1,5 @@
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
-import { yahoo } from "@trading/core";
+import { NotFoundError, yahoo } from "@trading/core";
 import { publicErrorResponses } from "../openapi/error-responses.js";
 
 import type { YahooMarketDataSource } from "../services/market-data.js";
@@ -47,7 +47,13 @@ export function createQuotesRoutes(source: YahooMarketDataSource = yahoo) {
   quotesRoutes.openapi(getSingleQuoteRoute, async (c) => {
     const { symbol } = c.req.valid("param");
 
-    const yahooQuote = await source.getQuote(symbol.toUpperCase());
+    const ticker = symbol.toUpperCase();
+    const yahooQuote = await source.getQuote(ticker);
+
+    // The client returns undefined for an unknown symbol, although its types say otherwise.
+    if (!yahooQuote) {
+      throw new NotFoundError(`No quote found for ${ticker}`);
+    }
 
     return c.json(yahooQuote, 200);
   });
