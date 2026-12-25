@@ -15,7 +15,7 @@ Two runs can share a machine: each has its own proxy, port and state folder. In 
 
 ```sh
 HUSKY=0 pnpm install --frozen-lockfile && pnpm build
-RUN=$(mktemp -d); EVIDENCE=${VERIFY_EVIDENCE:-$(mktemp -d)}; mkdir -p "$EVIDENCE"; echo "evidence: $EVIDENCE"
+RUN=$(mktemp -d) && : > "$RUN/.verify-run" || RUN=; EVIDENCE=${VERIFY_EVIDENCE:-$(mktemp -d)}; mkdir -p "$EVIDENCE"; echo "evidence: $EVIDENCE"
 export PORTLESS_STATE_DIR=$RUN/portless PORTLESS_HTTPS=0 PORTLESS_SYNC_HOSTS=0
 export PORTLESS_PORT=$(node -e 'const s=require("net").createServer().listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')
 portless() { node_modules/.bin/portless "$@"; }
@@ -61,7 +61,7 @@ Everything goes to `$EVIDENCE`, outside the repository: tool results, `mcp-stder
 kill $SCREENER; wait $SCREENER
 portless list --json | jq -e '.routes == []' > /dev/null && echo "no routes left"
 [ -s "$PORTLESS_STATE_DIR/proxy.pid" ] && portless proxy stop
-rm -rf "${RUN:?}"
+[ -f "${RUN:?}/.verify-run" ] && rm -rf "$RUN"
 ls "$EVIDENCE"; echo "evidence kept: $EVIDENCE"
 ```
 
