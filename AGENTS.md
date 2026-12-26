@@ -2,6 +2,8 @@
 
 Before finishing a change, run `pnpm run check` (about 15 seconds). It covers everything CI does except the container image (`docker build -t trading-mcp:ci .`, for Dockerfile or dependency changes) and contacts no live provider, broker or deployment. `run-backtest.ts` and `pnpm test:deployment` make external requests; run them only when that is intended, and keep `RUN_DEPLOYMENT_E2E` out of default CI.
 
+For a focused pass, run `pnpm run typecheck && pnpm run test:built && pnpm run lint`. Type checking builds the workspace packages once. The other two commands reuse that output. A separate `pnpm test` builds again. If you run `pnpm run lint` on its own, run `pnpm build` first when the declarations in `packages/*/dist` are missing or stale.
+
 ## Order safety
 
 - Live trading needs both `ALPACA_PAPER=false` and `ALPACA_LIVE_TRADING_CONFIRM=yes`. Core `placeOrder` enforces the share and dollar caps before contacting the broker, and refuses an order it cannot price.
