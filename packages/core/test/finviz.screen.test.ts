@@ -105,6 +105,26 @@ describe("Finviz screen failures", () => {
     });
   });
 
+  it.each(["<title>Just a moment...</title>", "<table><tr><td>Sign in</td></tr></table>"])(
+    "rejects a non-data HTTP 200 page instead of reporting no matches: %s",
+    async (html) => {
+      vi.stubGlobal("fetch", vi.fn<typeof fetch>().mockResolvedValue(new Response(html)));
+
+      await expect(finviz.getOversold()).rejects.toMatchObject({
+        expose: true,
+        status: 502,
+        code: "PROVIDER_ERROR",
+        message: "Invalid Finviz screener response.",
+      });
+    },
+  );
+
+  it("accepts an explicit zero total on a screen with column headers", async () => {
+    stubScreen("<caption>Total: 0</caption><tr><th>Ticker</th><th>Company</th></tr>");
+
+    expect(await finviz.getOversold()).toEqual([]);
+  });
+
   it("keeps an empty screen as an empty list", async () => {
     stubScreen();
 

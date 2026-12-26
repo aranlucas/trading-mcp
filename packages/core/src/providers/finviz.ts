@@ -261,6 +261,24 @@ export const finviz = {
       }
     }
 
+    if (results.length === 0) {
+      const $ = load(html);
+      const table = $("body > table:only-child");
+
+      const emptyTable =
+        table.length === 1 && table.find("tr").length === 0 && !$("body").text().trim();
+
+      const zeroTotal = $("table").length > 0 && /\bTotal:\s*0(?![\d.,])/i.test($("body").text());
+
+      if (!emptyTable && !zeroTotal) {
+        throw new ProviderError({
+          provider: "finviz",
+          operation: "screen",
+          message: "Invalid Finviz screener response.",
+        });
+      }
+    }
+
     return results.slice(0, 50);
   },
 

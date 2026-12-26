@@ -33,6 +33,22 @@ describe("quotesRoutes", () => {
     expect(res.status).toBe(400);
   });
 
+  it.each(["a%20b", "aapl/bars?limit=0"])(
+    "returns the public validation error without Zod details for %s",
+    async (path) => {
+      const res = await quotesRoutes.request(`/${path}`);
+
+      expect(yahooMock.getQuote).not.toHaveBeenCalled();
+      expect(yahooMock.getHistory).not.toHaveBeenCalled();
+
+      expect(res.status).toBe(400);
+      await expect(res.json()).resolves.toEqual({
+        error: "Invalid request",
+        code: "VALIDATION_ERROR",
+      });
+    },
+  );
+
   it("GET /:symbol answers 404 when Yahoo has no such symbol", async () => {
     // Use the real Yahoo client: how it represents an unknown symbol is what broke this route.
     const yahooFetch = vi.fn<typeof fetch>((input) => {

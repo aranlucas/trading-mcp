@@ -1,11 +1,17 @@
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import { NotFoundError, yahoo } from "@trading/core";
 import { publicErrorResponses } from "../openapi/error-responses.js";
-
+import { fetchYahooHistory } from "../services/yahoo-history.js";
 import type { YahooMarketDataSource } from "../services/market-data.js";
 
 export function createQuotesRoutes(source: YahooMarketDataSource = yahoo) {
-  const quotesRoutes = new OpenAPIHono();
+  const quotesRoutes = new OpenAPIHono({
+    defaultHook(result, c) {
+      if (!result.success) {
+        return c.json({ error: "Invalid request", code: "VALIDATION_ERROR" }, 400);
+      }
+    },
+  });
 
   const symbolSchema = z
     .string()
@@ -118,7 +124,7 @@ export function createQuotesRoutes(source: YahooMarketDataSource = yahoo) {
     const period1 = new Date();
     period1.setDate(period1.getDate() - days);
 
-    const chart = await source.getHistory(symbol.toUpperCase(), period1);
+    const chart = await fetchYahooHistory(source, symbol.toUpperCase(), period1);
 
     return c.json(chart, 200);
   });

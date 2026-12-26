@@ -107,36 +107,39 @@ describe("getChart", () => {
 });
 
 describe("chart routes", () => {
-  it("answers 404 for a symbol Yahoo does not know", async () => {
-    // Use the real Yahoo client: how it raises an unknown symbol is what this route depends on.
-    const yahooFetch = vi.fn<typeof fetch>((input) => {
-      const { pathname } = new URL(input instanceof Request ? input.url : input);
-      expect(pathname).toBe("/v8/finance/chart/NOTREAL99");
+  it.each(["/api/chart/data/notreal99", "/api/quotes/notreal99/bars"])(
+    "answers 404 for unknown Yahoo history at %s",
+    async (path) => {
+      // Use the real Yahoo client: how it raises an unknown symbol is what this route depends on.
+      const yahooFetch = vi.fn<typeof fetch>((input) => {
+        const { pathname } = new URL(input instanceof Request ? input.url : input);
+        expect(pathname).toBe("/v8/finance/chart/NOTREAL99");
 
-      return Promise.resolve(
-        Response.json(
-          {
-            chart: {
-              result: null,
-              error: { code: "Not Found", description: "No data found, symbol may be delisted" },
+        return Promise.resolve(
+          Response.json(
+            {
+              chart: {
+                result: null,
+                error: { code: "Not Found", description: "No data found, symbol may be delisted" },
+              },
             },
-          },
-          { status: 404 },
-        ),
-      );
-    });
+            { status: 404 },
+          ),
+        );
+      });
 
-    vi.stubGlobal("fetch", yahooFetch);
+      vi.stubGlobal("fetch", yahooFetch);
 
-    const res = await app.request("http://test/api/chart/data/notreal99");
+      const res = await app.request(path);
 
-    expect(res.status).toBe(404);
-    await expect(res.json()).resolves.toEqual({
-      error: "No price history found for NOTREAL99",
-      code: "NOT_FOUND",
-    });
-    vi.unstubAllGlobals();
-  });
+      expect(res.status).toBe(404);
+      await expect(res.json()).resolves.toEqual({
+        error: "No price history found for NOTREAL99",
+        code: "NOT_FOUND",
+      });
+      vi.unstubAllGlobals();
+    },
+  );
 
   it("uppercases a class-share symbol and returns the documented shape", async () => {
     const history = source([quote(Date.now() - DAY, 100)]);

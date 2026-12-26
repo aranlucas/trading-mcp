@@ -1,5 +1,6 @@
 import { z } from "@hono/zod-openapi";
 import { NotFoundError, ProviderError, analyzeHistory } from "@trading/core";
+import { fetchYahooHistory } from "./yahoo-history.js";
 
 const DAY_MS = 86_400_000;
 
@@ -73,19 +74,7 @@ export interface ChartSource {
 }
 
 async function fetchHistory(source: ChartSource, symbol: string, from: Date) {
-  let raw: z.input<typeof HistorySchema>;
-
-  try {
-    raw = await source.getHistory(symbol, from);
-  } catch (error) {
-    // The Yahoo client raises an unknown symbol as a plain Error; its message is the only signal.
-    if (error instanceof Error && error.message.startsWith("No data found")) {
-      throw new NotFoundError(`No price history found for ${symbol}`);
-    }
-
-    throw error;
-  }
-
+  const raw = await fetchYahooHistory(source, symbol, from);
   const parsed = HistorySchema.safeParse(raw);
 
   if (!parsed.success) {
