@@ -17,6 +17,7 @@ const scripts = {
 // The chart library styles its own elements inline; scripts and data come only from this origin.
 const contentSecurityPolicy = [
   "default-src 'none'",
+  "img-src data:",
   "script-src 'self'",
   "connect-src 'self'",
   "style-src 'unsafe-inline'",

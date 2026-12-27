@@ -6,6 +6,8 @@ Market research and trading tools through an MCP stdio server and a Hono REST AP
 
 This is research infrastructure, not investment advice. Data can be delayed or unavailable. Keep paper trading enabled until an explicit, separately reviewed safety policy exists; there is no preview/execute policy yet.
 
+![A dark blue prism refracts a beam across research papers and small counters.](docs/images/cover.jpg)
+
 ## Run locally
 
 Use the Node version in [`.node-version`](.node-version) and the pnpm version in [`package.json`](package.json).
