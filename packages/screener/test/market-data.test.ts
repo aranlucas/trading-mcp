@@ -80,8 +80,37 @@ describe("Yahoo screening snapshots", () => {
     expect([...snapshots.keys()]).toEqual(["AAPL"]);
   });
 
+  it("recovers only missing or invalid symbols and protects valid batch quotes", async () => {
+    vi.stubEnv("SCREENER_PROVIDER", "yahoo");
+    yahoo.getQuotes.mockResolvedValueOnce([
+      { symbol: "AAPL", regularMarketPrice: 100 },
+      { symbol: "MSFT", regularMarketPrice: 0 },
+    ]);
+    yahoo.getQuote
+      .mockClear()
+      .mockResolvedValueOnce({ symbol: "MSFT", regularMarketPrice: 200 })
+      .mockResolvedValueOnce({ symbol: "AAPL", regularMarketPrice: 999 })
+      .mockRejectedValueOnce(new Error("unavailable"));
+
+    const snapshots = await getMarketDataClient(yahoo).client.getSnapshots([
+      "AAPL",
+      "MSFT",
+      "msft",
+      "OTHER",
+      "EMPTY",
+    ]);
+
+    expect(yahoo.getQuote.mock.calls).toEqual([["MSFT"], ["OTHER"], ["EMPTY"]]);
+    expect([...snapshots.keys()]).toEqual(["AAPL", "MSFT"]);
+    expect(snapshots.get("AAPL")?.price).toBe(100);
+    expect(snapshots.get("MSFT")?.price).toBe(200);
+  });
+
   it("uses the shared quote contract and excludes unusable prices and unrequested symbols", async () => {
     vi.stubEnv("SCREENER_PROVIDER", "yahoo");
+    yahoo.getQuote
+      .mockRejectedValueOnce(new Error("missing"))
+      .mockRejectedValueOnce(new Error("zero"));
     yahoo.getQuotes.mockResolvedValueOnce([
       { symbol: "MISSING" },
       { symbol: "ZERO", regularMarketPrice: 0 },

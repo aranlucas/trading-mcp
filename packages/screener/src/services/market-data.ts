@@ -65,24 +65,8 @@ class YahooMarketDataClient implements MarketDataClient {
     }
 
     const requested = new Set(symbols.map((symbol) => symbol.toUpperCase()));
-    let list: YahooQuotePayload[];
-
-    try {
-      const raw = await this.source.getQuotes([...requested]);
-      list = Array.isArray(raw) ? raw : [raw];
-    } catch {
-      const settled = await Promise.allSettled(
-        Array.from(requested, async (symbol) => {
-          const quote = await this.source.getQuote(symbol);
-
-          return quote;
-        }),
-      );
-
-      list = settled
-        .filter((r): r is PromiseFulfilledResult<YahooQuotePayload> => r.status === "fulfilled")
-        .map((r) => r.value);
-    }
+    const raw = await this.source.getQuotes([...requested]).catch(() => []);
+    const list = Array.isArray(raw) ? raw : [raw];
 
     for (const item of list) {
       try {
@@ -96,6 +80,21 @@ class YahooMarketDataClient implements MarketDataClient {
       } catch {
         // Invalid required data cannot become a synthetic zero-price screening candidate.
         continue;
+      }
+    }
+
+    // A successful batch can still omit symbols or contain unusable prices.
+    const missing = [...requested].filter((symbol) => !results.has(symbol));
+
+    const settled = await Promise.allSettled(
+      missing.map(async (symbol) =>
+        normalizeYahooQuote(await this.source.getQuote(symbol), symbol),
+      ),
+    );
+
+    for (const result of settled) {
+      if (result.status === "fulfilled") {
+        results.set(result.value.symbol, result.value);
       }
     }
 
