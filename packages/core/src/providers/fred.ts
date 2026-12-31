@@ -47,6 +47,26 @@ export const INDICATORS = {
   UMCSENT: "UMCSENT", // Consumer sentiment
 };
 
+// Null means unavailable: no key, a failed request or a response that is not the documented shape.
+async function fredFetch<T>(
+  endpoint: string,
+  params: Record<string, string>,
+  schema: z.ZodType<T>,
+): Promise<T | null> {
+  if (!apiKey) {
+    return null;
+  }
+
+  try {
+    const query = new URLSearchParams({ ...params, api_key: apiKey, file_type: "json" });
+    const response = await fetch(`${FRED_BASE}/${endpoint}?${query.toString()}`);
+
+    return response.ok ? schema.parse(await response.json()) : null;
+  } catch {
+    return null;
+  }
+}
+
 export const fred = {
   name: "fred" as const,
 
@@ -55,160 +75,74 @@ export const fred = {
   },
 
   async getSeries(seriesId: string, limit = 10): Promise<SeriesObservation[]> {
-    if (!apiKey) {
-      return [];
-    }
+    const raw = await fredFetch(
+      "series/observations",
+      { series_id: seriesId, sort_order: "desc", limit: String(limit) },
+      FredObservationsResponseSchema,
+    );
 
-    try {
-      const url = `${FRED_BASE}/series/observations?series_id=${seriesId}&api_key=${apiKey}&file_type=json&sort_order=desc&limit=${limit}`;
-      const response = await fetch(url);
+    return (raw?.observations ?? []).flatMap((o) => {
+      const value = ObservationValueSchema.safeParse(o.value);
 
-      if (!response.ok) {
-        return [];
-      }
-
-      const raw = await response.json();
-
-      const result = FredObservationsResponseSchema.safeParse(raw);
-
-      if (!result.success) {
-        return [];
-      }
-
-      return (result.data.observations ?? []).flatMap((o) => {
-        const value = ObservationValueSchema.safeParse(o.value);
-
-        // Missing observations (".") are unavailable, not measured zeroes.
-        return value.success ? [{ date: o.date, value: value.data }] : [];
-      });
-    } catch {
-      return [];
-    }
+      // Missing observations (".") are unavailable, not measured zeroes.
+      return value.success ? [{ date: o.date, value: value.data }] : [];
+    });
   },
 
   async getSeriesInfo(seriesId: string): Promise<FredSeries | null> {
-    if (!apiKey) {
-      return null;
-    }
+    const raw = await fredFetch("series", { series_id: seriesId }, FredSeriesResponseSchema);
 
-    try {
-      const url = `${FRED_BASE}/series?series_id=${seriesId}&api_key=${apiKey}&file_type=json`;
-      const response = await fetch(url);
-
-      if (!response.ok) {
-        return null;
-      }
-
-      const raw = await response.json();
-
-      const result = FredSeriesResponseSchema.safeParse(raw);
-
-      if (!result.success) {
-        return null;
-      }
-
-      const series = result.data.seriess;
-
-      return series?.[0] ?? null;
-    } catch {
-      return null;
-    }
+    return raw?.seriess?.[0] ?? null;
   },
 
   async getLatest(seriesId: string): Promise<EconomicSeries | null> {
-    if (!apiKey) {
+    const [[latest], info] = await Promise.all([
+      this.getSeries(seriesId, 1),
+      this.getSeriesInfo(seriesId),
+    ]);
+
+    if (!latest || !info) {
       return null;
     }
 
-    try {
-      const [obs, info] = await Promise.all([
-        this.getSeries(seriesId, 1),
-        this.getSeriesInfo(seriesId),
-      ]);
-
-      if (!obs[0] || !info) {
-        return null;
-      }
-
-      return {
-        id: seriesId,
-        title: info.title ?? seriesId,
-        value: obs[0].value,
-        date: obs[0].date,
-        units: info.units ?? "",
-      };
-    } catch {
-      return null;
-    }
+    return {
+      id: seriesId,
+      title: info.title ?? seriesId,
+      value: latest.value,
+      date: latest.date,
+      units: info.units ?? "",
+    };
   },
 
-  // Get macro snapshot (multiple indicators at once)
   async getMacroSnapshot(): Promise<Map<string, EconomicSeries>> {
     const results = new Map<string, EconomicSeries>();
 
-    if (!apiKey) {
-      return results;
-    }
+    await Promise.all(
+      Object.entries(INDICATORS).map(async ([key, seriesId]) => {
+        const data = await this.getLatest(seriesId);
 
-    const entries = Object.entries(INDICATORS);
-
-    const promises = entries.map(async ([key, seriesId]) => {
-      const data = await this.getLatest(seriesId);
-
-      if (data) {
-        results.set(key, data);
-      }
-    });
-
-    await Promise.allSettled(promises);
+        if (data) {
+          results.set(key, data);
+        }
+      }),
+    );
 
     return results;
   },
 
-  // Search for series
   async search(query: string, limit = 20): Promise<FredSeries[]> {
-    if (!apiKey) {
-      return [];
-    }
+    const raw = await fredFetch(
+      "series/search",
+      { search_text: query, limit: String(limit) },
+      FredSeriesResponseSchema,
+    );
 
-    try {
-      const url = `${FRED_BASE}/series/search?search_text=${encodeURIComponent(query)}&api_key=${apiKey}&file_type=json&limit=${limit}`;
-      const response = await fetch(url);
-
-      if (!response.ok) {
-        return [];
-      }
-
-      const raw = await response.json();
-
-      const result = FredSeriesResponseSchema.safeParse(raw);
-
-      return result.success ? (result.data.seriess ?? []) : [];
-    } catch {
-      return [];
-    }
+    return raw?.seriess ?? [];
   },
 
   async getReleases(limit = 20): Promise<FredRelease[]> {
-    if (!apiKey) {
-      return [];
-    }
+    const raw = await fredFetch("releases", { limit: String(limit) }, FredReleasesResponseSchema);
 
-    try {
-      const url = `${FRED_BASE}/releases?api_key=${apiKey}&file_type=json&limit=${limit}`;
-      const response = await fetch(url);
-
-      if (!response.ok) {
-        return [];
-      }
-
-      const raw = await response.json();
-
-      const result = FredReleasesResponseSchema.safeParse(raw);
-
-      return result.success ? (result.data.releases ?? []) : [];
-    } catch {
-      return [];
-    }
+    return raw?.releases ?? [];
   },
 };

@@ -1,6 +1,6 @@
 // Finviz scraper - FREE, no API key (rate limited)
 
-import type { Quote, Signal } from "../types/index.js";
+import type { Quote } from "../types/index.js";
 import { z } from "zod";
 import { load, type CheerioAPI } from "cheerio";
 import { ProviderError } from "../lib/errors.js";
@@ -293,14 +293,8 @@ export const finviz = {
         mega: "cap_mega",
       };
 
-      const capFilter = caps[filters.marketCap];
-
-      if (capFilter) {
-        parts.push(capFilter);
-      }
+      parts.push(caps[filters.marketCap]);
     }
-
-    // Don't include signal in filter string anymore (use 's' param instead)
 
     if (filters.change === "up") {
       parts.push("ta_change_u");
@@ -325,75 +319,27 @@ export const finviz = {
     return results.slice(0, limit);
   },
 
-  async getOversold(): Promise<FinvizScreenerResult[]> {
-    const results = await this.screen({ signal: "ta_oversold" });
-
-    return results;
+  getOversold(): Promise<FinvizScreenerResult[]> {
+    return this.screen({ signal: "ta_oversold" });
   },
 
-  async getOverbought(): Promise<FinvizScreenerResult[]> {
-    const results = await this.screen({ signal: "ta_overbought" });
-
-    return results;
+  getOverbought(): Promise<FinvizScreenerResult[]> {
+    return this.screen({ signal: "ta_overbought" });
   },
 
-  async getNewHighs(): Promise<FinvizScreenerResult[]> {
-    const results = await this.screen({ signal: "ta_newhigh" });
-
-    return results;
+  getNewHighs(): Promise<FinvizScreenerResult[]> {
+    return this.screen({ signal: "ta_newhigh" });
   },
 
-  async getNewLows(): Promise<FinvizScreenerResult[]> {
-    const results = await this.screen({ signal: "ta_newlow" });
-
-    return results;
+  getNewLows(): Promise<FinvizScreenerResult[]> {
+    return this.screen({ signal: "ta_newlow" });
   },
 
-  async getUnusualVolume(): Promise<FinvizScreenerResult[]> {
-    const results = await this.screen({ signal: "ta_unusualvolume" });
-
-    return results;
+  getUnusualVolume(): Promise<FinvizScreenerResult[]> {
+    return this.screen({ signal: "ta_unusualvolume" });
   },
 
-  async getMostVolatile(): Promise<FinvizScreenerResult[]> {
-    const results = await this.screen({ signal: "ta_mostvolatile" });
-
-    return results;
-  },
-
-  async getSignals(symbol: string): Promise<Signal[]> {
-    const signals: Signal[] = [];
-
-    try {
-      const response = await fetch(`${FINVIZ_BASE}/quote.ashx?t=${symbol}`, {
-        headers: { "User-Agent": "Mozilla/5.0" },
-      });
-
-      const html = await response.text();
-
-      if (html.includes("Oversold")) {
-        signals.push({
-          symbol,
-          type: "OVERSOLD",
-          direction: "bullish",
-          strength: 0.7,
-          timestamp: new Date().toISOString(),
-          description: "RSI indicates oversold conditions",
-        });
-      }
-
-      if (html.includes("Overbought")) {
-        signals.push({
-          symbol,
-          type: "OVERBOUGHT",
-          direction: "bearish",
-          strength: 0.7,
-          timestamp: new Date().toISOString(),
-          description: "RSI indicates overbought conditions",
-        });
-      }
-    } catch {}
-
-    return signals;
+  getMostVolatile(): Promise<FinvizScreenerResult[]> {
+    return this.screen({ signal: "ta_mostvolatile" });
   },
 };

@@ -1,5 +1,6 @@
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import { NotFoundError, yahoo } from "@trading/core";
+import { SymbolSchema } from "../contracts.js";
 import { publicErrorResponses } from "../openapi/error-responses.js";
 import { fetchYahooHistory } from "../services/yahoo-history.js";
 import type { YahooMarketDataSource } from "../services/market-data.js";
@@ -13,18 +14,12 @@ export function createQuotesRoutes(source: YahooMarketDataSource = yahoo) {
     },
   });
 
-  const symbolSchema = z
-    .string()
-    .min(1)
-    .max(10)
-    .regex(/^[A-Z0-9.]+$/i, "Invalid symbol format");
-
   const symbolParamSchema = z.object({
-    symbol: symbolSchema,
+    symbol: SymbolSchema,
   });
 
   const batchQuotesSchema = z.object({
-    symbols: z.array(symbolSchema).min(1).max(100),
+    symbols: z.array(SymbolSchema).min(1).max(100),
   });
 
   const barsQuerySchema = z.object({
@@ -120,9 +115,8 @@ export function createQuotesRoutes(source: YahooMarketDataSource = yahoo) {
   quotesRoutes.openapi(getPriceBarsRoute, async (c) => {
     const { symbol } = c.req.valid("param");
     const { limit } = c.req.valid("query");
-    const days = limit;
     const period1 = new Date();
-    period1.setDate(period1.getDate() - days);
+    period1.setDate(period1.getDate() - limit);
 
     const chart = await fetchYahooHistory(source, symbol.toUpperCase(), period1);
 

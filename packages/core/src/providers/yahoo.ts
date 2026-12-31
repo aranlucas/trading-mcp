@@ -7,19 +7,6 @@ import type { Quote } from "../types/index.js";
 import { parseQuote, quoteChange, QuoteSchema } from "../lib/quote.js";
 import { providerLogger } from "../lib/logger.js";
 
-type StockScreenQuery = {
-  minPrice?: number;
-  maxPrice?: number;
-  minVolume?: number;
-  sector?: string;
-};
-
-const moverScreens = {
-  gainers: "day_gainers",
-  losers: "day_losers",
-  most_actives: "most_actives",
-} as const;
-
 const yahooLog = providerLogger.child({ provider: "yahoo" });
 
 // yahoo-finance2 sends info and dir output to console.log and console.dir (stdout) by default, and
@@ -119,37 +106,6 @@ export const yahoo = {
     });
 
     return insights;
-  },
-
-  // Get news (returns raw yahoofinance result)
-  async getNews(symbol?: string) {
-    if (symbol) {
-      const results = await yahooFinance.search(symbol, { newsCount: 10 });
-
-      return results;
-    }
-
-    // If no symbol provided, return empty array (SDK has no global news method)
-    return [];
-  },
-
-  async getMovers(type: keyof typeof moverScreens) {
-    try {
-      const result = await yahooFinance.screener({ scrIds: moverScreens[type] });
-
-      return result.quotes;
-    } catch {
-      return [];
-    }
-  },
-
-  // Screen stocks (returns raw yahoofinance result)
-  async screen(_query: StockScreenQuery) {
-    try {
-      return await yahooFinance.screener({ scrIds: "day_gainers" });
-    } catch {
-      return [];
-    }
   },
 };
 

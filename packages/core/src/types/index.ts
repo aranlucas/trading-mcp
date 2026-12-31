@@ -1,11 +1,5 @@
 import type { z } from "zod";
-import type {
-  FinnhubNewsSentiment,
-  FinnhubSocialSentiment,
-  QuoteSchema,
-} from "../schemas/index.js";
-
-// Common types for trading MCP
+import type { QuoteSchema } from "../schemas/index.js";
 
 export type Quote = z.infer<typeof QuoteSchema>;
 
@@ -17,13 +11,6 @@ export interface Position {
   marketValue: number;
   unrealizedPL: number;
   unrealizedPLPercent: number;
-}
-
-export interface OptionPosition extends Position {
-  optionType: "call" | "put";
-  strike: number;
-  expiration: string;
-  contracts: number;
 }
 
 export interface Portfolio {
@@ -51,30 +38,6 @@ export interface Order {
   timeInForce: string;
   createdAt: string;
   filledAt?: string;
-}
-
-export interface OptionChain {
-  symbol: string;
-  expiration: string;
-  calls: OptionContract[];
-  puts: OptionContract[];
-}
-
-export interface OptionContract {
-  symbol: string;
-  strike: number;
-  expiration: string;
-  type: "call" | "put";
-  bid: number;
-  ask: number;
-  last: number;
-  volume: number;
-  openInterest: number;
-  impliedVolatility: number;
-  delta: number;
-  gamma: number;
-  theta: number;
-  vega: number;
 }
 
 export interface TechnicalIndicators {
@@ -107,59 +70,9 @@ export interface Signal {
   description: string;
 }
 
-export interface NewsItem {
-  id: string;
-  symbol?: string;
-  headline: string;
-  summary: string;
-  source: string;
-  url: string;
-  publishedAt: string;
-  sentiment?: string;
-}
-
 export interface MarketStatus {
   isOpen: boolean;
   nextOpen?: string;
   nextClose?: string;
   currentSession?: "pre" | "regular" | "post" | "closed";
 }
-
-export interface MacroSnapshot {
-  sp500: { price: number; change: number };
-  nasdaq: { price: number; change: number };
-  dow: { price: number; change: number };
-  vix: number;
-  tenYearYield: number;
-  dollarIndex: number;
-  gold: number;
-  oil: number;
-  bitcoin: number;
-}
-
-// Sentiment types
-export interface SentimentData {
-  finnhub?: FinnhubNewsSentiment | null;
-  social?: FinnhubSocialSentiment | null;
-}
-
-// Re-export schema-inferred types for provider-specific data
-export type {
-  YahooQuote,
-  YahooChartQuote,
-  YahooSearchResult,
-  YahooOptionContract,
-  PolygonBar,
-  PolygonNewsArticle,
-  PolygonTickerSnapshot,
-  FinnhubQuote,
-  FinnhubNewsArticle,
-  FinnhubPattern,
-  FredObservation,
-  FinvizScreenerResult,
-  FinvizScreenFilters,
-  AlpacaPosition,
-  AlpacaOrder,
-  AlpacaBar,
-  Bar,
-} from "../schemas/index.js";

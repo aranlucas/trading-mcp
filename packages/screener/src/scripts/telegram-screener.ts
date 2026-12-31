@@ -1,4 +1,11 @@
 import { getScreenerProvider } from "../services/market-data.js";
+import { z } from "zod";
+import { ScanCriteriaSchema, type ScanCriteria } from "../contracts.js";
+import { getMovers, getSignals, scan } from "./lib/screener-api.js";
+import { sendTelegramText } from "./lib/telegram.js";
+import { formatMoversBlock, formatScanBlock, formatSignalsBlock } from "./lib/report.js";
+
+type ReportKind = "movers" | "scan" | "signals";
 
 type ReportOptions = {
   kind: ReportKind;
@@ -6,12 +13,6 @@ type ReportOptions = {
   scanCriteria?: ScanCriteria;
   watchlist: string[];
 };
-
-import { z } from "zod";
-import type { ScanCriteria } from "./lib/screener-api.js";
-import { getMovers, getSignals, scan, ScanCriteriaSchema } from "./lib/screener-api.js";
-import { sendTelegramText } from "./lib/telegram.js";
-import { formatMoversBlock, formatScanBlock, formatSignalsBlock } from "./lib/report.js";
 
 function requireEnv(name: string): string {
   const v = process.env[name];
@@ -53,12 +54,10 @@ function parseCsvSymbols(csv: string | undefined): string[] {
 }
 
 function nowStampUtc(): string {
-  const iso = new Date().toISOString(); // 2026-02-05T12:34:56.789Z
+  const iso = new Date().toISOString();
 
   return `${iso.slice(0, 16).replace("T", " ")} UTC`;
 }
-
-type ReportKind = "movers" | "scan" | "signals";
 
 async function buildReport(opts: ReportOptions): Promise<string> {
   const header = `Screener update (${nowStampUtc()})`;

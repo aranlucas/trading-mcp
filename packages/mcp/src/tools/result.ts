@@ -8,3 +8,12 @@ export function toolError(error: unknown) {
     isError: true,
   };
 }
+
+/** Answers with what `read` returns as JSON text, or with the public form of what it throws. */
+export async function jsonResult<T>(read: () => T | Promise<T>) {
+  try {
+    return { content: [{ type: "text" as const, text: JSON.stringify(await read(), null, 2) }] };
+  } catch (error) {
+    return toolError(error);
+  }
+}

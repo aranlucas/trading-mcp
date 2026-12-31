@@ -4,9 +4,29 @@ import { getMarketDataClient, type MarketDataClient } from "./market-data.js";
 
 import type { MatchReason, ScanCriteria, ScanResult, MoverResult } from "../contracts.js";
 
-export { ScanCriteriaSchema, ScanResultSchema, MoverResultSchema } from "../contracts.js";
-
-export type { ScanCriteria, ScanResult } from "../contracts.js";
+// Screened when a request names no symbols.
+const DEFAULT_UNIVERSE = [
+  "AAPL",
+  "MSFT",
+  "GOOGL",
+  "AMZN",
+  "NVDA",
+  "META",
+  "TSLA",
+  "AMD",
+  "NFLX",
+  "CRM",
+  "ORCL",
+  "INTC",
+  "QCOM",
+  "AVGO",
+  "TXN",
+  "MU",
+  "AMAT",
+  "LRCX",
+  "KLAC",
+  "MRVL",
+];
 
 type HistoryAnalysis = ReturnType<typeof analyzeHistory>;
 
@@ -143,34 +163,10 @@ function matchReasons(
 }
 
 export class ScreenerService {
-  constructor(private readonly marketData: MarketDataClient = getMarketDataClient().client) {}
-
-  // Default universe if no symbols provided
-  private defaultUniverse = [
-    "AAPL",
-    "MSFT",
-    "GOOGL",
-    "AMZN",
-    "NVDA",
-    "META",
-    "TSLA",
-    "AMD",
-    "NFLX",
-    "CRM",
-    "ORCL",
-    "INTC",
-    "QCOM",
-    "AVGO",
-    "TXN",
-    "MU",
-    "AMAT",
-    "LRCX",
-    "KLAC",
-    "MRVL",
-  ];
+  constructor(private readonly marketData: MarketDataClient = getMarketDataClient()) {}
 
   async scan(criteria: ScanCriteria): Promise<ScanResult[]> {
-    const symbols = criteria.symbols ?? this.defaultUniverse;
+    const symbols = criteria.symbols ?? DEFAULT_UNIVERSE;
     const quotes = await this.marketData.getSnapshots(symbols);
 
     // History is one request per symbol, so fetch concurrently. Promise.all keeps quote order.
@@ -246,7 +242,7 @@ export class ScreenerService {
   }
 
   async getMovers(direction: "gainers" | "losers", limit = 10): Promise<MoverResult[]> {
-    const quotes = await this.marketData.getSnapshots(this.defaultUniverse);
+    const quotes = await this.marketData.getSnapshots(DEFAULT_UNIVERSE);
     const results: MoverResult[] = [];
 
     for (const [symbol, quote] of quotes) {
@@ -268,15 +264,9 @@ export class ScreenerService {
       results.push({ symbol, price: quote.price, volume: quote.volume, change, changePercent });
     }
 
-    const sorted = results.toSorted((a, b) => {
-      if (direction === "gainers") {
-        return b.changePercent - a.changePercent;
-      }
+    const sign = direction === "gainers" ? 1 : -1;
 
-      return a.changePercent - b.changePercent;
-    });
-
-    return sorted.slice(0, limit);
+    return results.toSorted((a, b) => sign * (b.changePercent - a.changePercent)).slice(0, limit);
   }
 
   async getSignals(symbols: string[]): Promise<Signal[]> {

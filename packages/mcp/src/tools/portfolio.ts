@@ -1,9 +1,7 @@
-import { toolError } from "./result.js";
-// Portfolio and account tools
-
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { alpaca as alpacaProvider } from "@trading/core";
+import { jsonResult } from "./result.js";
 
 export type PortfolioDependencies = {
   alpaca: Pick<
@@ -16,10 +14,8 @@ const defaultDependencies: PortfolioDependencies = { alpaca: alpacaProvider };
 
 export function registerPortfolioTools(
   server: McpServer,
-  dependencies: PortfolioDependencies = defaultDependencies,
+  { alpaca }: PortfolioDependencies = defaultDependencies,
 ) {
-  const { alpaca } = dependencies;
-
   server.registerTool(
     "get_account",
     {
@@ -28,22 +24,12 @@ export function registerPortfolioTools(
       inputSchema: z.object({}),
       annotations: { readOnlyHint: true },
     },
-    async () => {
-      try {
+    () =>
+      jsonResult(async () => {
         const account = await alpaca.getAccount();
 
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify({ accountMode: alpaca.getAccountMode(), ...account }, null, 2),
-            },
-          ],
-        };
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+        return { accountMode: alpaca.getAccountMode(), ...account };
+      }),
   );
 
   server.registerTool(
@@ -54,22 +40,12 @@ export function registerPortfolioTools(
       inputSchema: z.object({}),
       annotations: { readOnlyHint: true },
     },
-    async () => {
-      try {
+    () =>
+      jsonResult(async () => {
         const portfolio = await alpaca.getPortfolio();
 
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify({ accountMode: alpaca.getAccountMode(), ...portfolio }, null, 2),
-            },
-          ],
-        };
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+        return { accountMode: alpaca.getAccountMode(), ...portfolio };
+      }),
   );
 
   server.registerTool(
@@ -82,25 +58,15 @@ export function registerPortfolioTools(
       }),
       annotations: { readOnlyHint: true },
     },
-    async ({ symbol }) => {
-      try {
+    ({ symbol }) =>
+      jsonResult(async () => {
         let positions = await alpaca.getPositions();
 
         if (symbol) {
           positions = positions.filter((p) => p.symbol.toUpperCase() === symbol.toUpperCase());
         }
 
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify({ accountMode: alpaca.getAccountMode(), positions }, null, 2),
-            },
-          ],
-        };
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+        return { accountMode: alpaca.getAccountMode(), positions };
+      }),
   );
 }

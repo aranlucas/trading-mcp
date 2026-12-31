@@ -1,30 +1,29 @@
 import { z } from "zod";
-import { AlpacaMarketDataClient } from "./alpaca-market-data.js";
 import {
   type YahooQuoteSchema,
-  yahoo,
+  alpaca,
   normalizeYahooQuote,
-  type alpaca,
+  yahoo,
+  type Bar,
   type Quote,
 } from "@trading/core";
 
-type PriceBar = Awaited<ReturnType<typeof alpaca.getBars>>[number];
-
-export type ScreenerProvider = "alpaca" | "yahoo";
+type ScreenerProvider = "alpaca" | "yahoo";
 
 export interface MarketDataClient {
   getSnapshots(symbols: string[]): Promise<Map<string, Quote>>;
-  getBars(symbol: string, limit: number): Promise<PriceBar[]>;
+  getBars(symbol: string, limit: number): Promise<Bar[]>;
 }
+
+const alpacaClient: MarketDataClient = {
+  getSnapshots: (symbols) => alpaca.getSnapshots(symbols),
+  getBars: (symbol, limit) => alpaca.getBars(symbol, "1Day", limit),
+};
 
 const EpochDateSchema = z
   .number()
   .transform((value) => new Date(value > 10_000_000_000 ? value : value * 1000))
   .pipe(z.date());
-
-function clampNumber(n: number | null | undefined, fallback = 0): number {
-  return n !== null && n !== undefined && Number.isFinite(n) ? n : fallback;
-}
 
 const YahooChartSchema = z.object({
   quotes: z
@@ -72,14 +71,11 @@ class YahooMarketDataClient implements MarketDataClient {
       try {
         const quote = normalizeYahooQuote(item);
 
-        if (!requested.has(quote.symbol)) {
-          continue;
+        if (requested.has(quote.symbol)) {
+          results.set(quote.symbol, quote);
         }
-
-        results.set(quote.symbol, quote);
       } catch {
         // Invalid required data cannot become a synthetic zero-price screening candidate.
-        continue;
       }
     }
 
@@ -101,7 +97,7 @@ class YahooMarketDataClient implements MarketDataClient {
     return results;
   }
 
-  async getBars(symbol: string, limit: number): Promise<PriceBar[]> {
+  async getBars(symbol: string, limit: number): Promise<Bar[]> {
     if (!Number.isInteger(limit) || limit < 1) {
       return [];
     }
@@ -119,29 +115,20 @@ class YahooMarketDataClient implements MarketDataClient {
       return [];
     }
 
-    const quotes = parsed.data.quotes ?? [];
-    const bars: PriceBar[] = [];
+    const bars: Bar[] = [];
 
-    for (const q of quotes) {
-      const date = q.date?.toISOString();
-
-      if (!date) {
-        continue;
-      }
-
-      const c = q.close ?? null;
-
-      if (c === null || !Number.isFinite(c)) {
+    for (const { date, open, high, low, close, volume } of parsed.data.quotes ?? []) {
+      if (!date || close === null || close === undefined) {
         continue;
       }
 
       bars.push({
-        t: date,
-        o: clampNumber(q.open, c),
-        h: clampNumber(q.high, c),
-        l: clampNumber(q.low, c),
-        c,
-        v: clampNumber(q.volume),
+        t: date.toISOString(),
+        o: open ?? close,
+        h: high ?? close,
+        l: low ?? close,
+        c: close,
+        v: volume ?? 0,
       });
     }
 
@@ -149,24 +136,13 @@ class YahooMarketDataClient implements MarketDataClient {
   }
 }
 
-export interface MarketDataSelection {
-  provider: ScreenerProvider;
-  client: MarketDataClient;
-}
-
+/** Alpaca only when SCREENER_PROVIDER asks for it; anything else uses keyless Yahoo data. */
 export function getScreenerProvider(): ScreenerProvider {
   const raw = (process.env.SCREENER_PROVIDER ?? "").trim().toLowerCase();
-  const provider = (raw === "yahoo" || raw === "alpaca" ? raw : "yahoo") satisfies ScreenerProvider;
 
-  return provider;
+  return raw === "alpaca" ? "alpaca" : "yahoo";
 }
 
-export function getMarketDataClient(source: YahooMarketDataSource = yahoo): MarketDataSelection {
-  const provider = getScreenerProvider();
-
-  if (provider === "yahoo") {
-    return { provider, client: new YahooMarketDataClient(source) };
-  }
-
-  return { provider: "alpaca", client: new AlpacaMarketDataClient() };
+export function getMarketDataClient(source: YahooMarketDataSource = yahoo): MarketDataClient {
+  return getScreenerProvider() === "yahoo" ? new YahooMarketDataClient(source) : alpacaClient;
 }
