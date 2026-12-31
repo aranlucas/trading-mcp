@@ -1,6 +1,5 @@
 import type { Signal } from "@trading/core";
-import type { MoverResult } from "../../contracts.js";
-import type { ScreenerScanResult } from "./screener-api.js";
+import type { MoverResult, ScanResult } from "../../contracts.js";
 
 function formatCompactNumber(n: number | null): string {
   if (n === null) {
@@ -77,7 +76,7 @@ export function formatSignalsBlock(signals: Signal[]): string {
   return ["Signals", ...lines].join("\n");
 }
 
-function compareChanges(a: ScreenerScanResult, b: ScreenerScanResult): number {
+function compareChanges(a: ScanResult, b: ScanResult): number {
   if (a.changePercent === null) {
     return Number(b.changePercent !== null);
   }
@@ -89,7 +88,7 @@ function compareChanges(a: ScreenerScanResult, b: ScreenerScanResult): number {
   return Math.abs(b.changePercent) - Math.abs(a.changePercent);
 }
 
-export function formatScanBlock(results: ScreenerScanResult[], limit: number): string {
+export function formatScanBlock(results: ScanResult[], limit: number): string {
   const sorted = results.toSorted(compareChanges).slice(0, limit);
 
   const lines = sorted.map((r) => {

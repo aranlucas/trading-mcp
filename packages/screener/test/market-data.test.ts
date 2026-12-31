@@ -25,7 +25,7 @@ describe("Yahoo market data history", () => {
         close: 70 - i,
       })),
     });
-    const { client } = getMarketDataClient(yahoo);
+    const client = getMarketDataClient(yahoo);
     const bars = await client.getBars("AAPL", 50);
     expect(bars).toHaveLength(50);
     expect(bars[0]?.c).toBe(21);
@@ -44,7 +44,7 @@ describe("Yahoo market data history", () => {
         { date: 1767312000000, close: 101 },
       ],
     });
-    const bars = await getMarketDataClient(yahoo).client.getBars("AAPL", 10);
+    const bars = await getMarketDataClient(yahoo).getBars("AAPL", 10);
     expect(bars.map(({ t, c }) => ({ t, c }))).toEqual([
       { t: "2026-01-01T00:00:00.000Z", c: 100 },
       { t: "2026-01-02T00:00:00.000Z", c: 101 },
@@ -54,7 +54,7 @@ describe("Yahoo market data history", () => {
   it("does not turn a request for no observations into a provider call", async () => {
     vi.stubEnv("SCREENER_PROVIDER", "yahoo");
     vi.mocked(yahoo.getHistory).mockClear();
-    expect(await getMarketDataClient(yahoo).client.getBars("AAPL", 0)).toEqual([]);
+    expect(await getMarketDataClient(yahoo).getBars("AAPL", 0)).toEqual([]);
     expect(yahoo.getHistory).not.toHaveBeenCalled();
   });
 });
@@ -68,7 +68,7 @@ describe("Yahoo screening snapshots", () => {
       .mockResolvedValueOnce({ symbol: "AAPL", regularMarketPrice: 100 })
       .mockRejectedValueOnce(new Error("missing quote"));
 
-    const snapshots = await getMarketDataClient(yahoo).client.getSnapshots([
+    const snapshots = await getMarketDataClient(yahoo).getSnapshots([
       "AAPL",
       "MSFT",
       "aapl",
@@ -92,7 +92,7 @@ describe("Yahoo screening snapshots", () => {
       .mockResolvedValueOnce({ symbol: "AAPL", regularMarketPrice: 999 })
       .mockRejectedValueOnce(new Error("unavailable"));
 
-    const snapshots = await getMarketDataClient(yahoo).client.getSnapshots([
+    const snapshots = await getMarketDataClient(yahoo).getSnapshots([
       "AAPL",
       "MSFT",
       "msft",
@@ -118,11 +118,7 @@ describe("Yahoo screening snapshots", () => {
       { symbol: "AAPL", regularMarketPrice: 100, regularMarketVolume: 0, regularMarketChange: 0 },
     ]);
 
-    const snapshots = await getMarketDataClient(yahoo).client.getSnapshots([
-      "MISSING",
-      "ZERO",
-      "AAPL",
-    ]);
+    const snapshots = await getMarketDataClient(yahoo).getSnapshots(["MISSING", "ZERO", "AAPL"]);
 
     expect([...snapshots.keys()]).toEqual(["AAPL"]);
     expect(snapshots.get("AAPL")).toMatchObject({

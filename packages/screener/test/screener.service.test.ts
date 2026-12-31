@@ -223,7 +223,8 @@ const alpaca = {
     .mockImplementation((symbol) => Promise.resolve(barsForSymbol(symbol))),
 } satisfies MarketDataClient;
 
-import { ScreenerService, type ScanCriteria } from "@/services/screener.js";
+import type { ScanCriteria } from "@/contracts.js";
+import { ScreenerService } from "@/services/screener.js";
 import type { MarketDataClient } from "@/services/market-data.js";
 
 describe("ScreenerService", () => {

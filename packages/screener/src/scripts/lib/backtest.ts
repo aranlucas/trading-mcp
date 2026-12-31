@@ -1,13 +1,4 @@
-import { analyzeHistory } from "@trading/core";
-
-export interface Bar {
-  t: string;
-  o: number;
-  h: number;
-  l: number;
-  c: number;
-  v: number;
-}
+import { analyzeHistory, type Bar } from "@trading/core";
 
 interface Trade {
   symbol: string;
@@ -36,141 +27,95 @@ export interface BacktestResult {
 }
 
 export class Backtester {
-  private bars: Bar[];
-  private symbol: string;
+  private closes: number[];
 
-  constructor(symbol: string, bars: Bar[]) {
-    this.symbol = symbol;
-    this.bars = bars;
+  constructor(
+    private symbol: string,
+    private bars: Bar[],
+  ) {
+    this.closes = bars.map((bar) => bar.c);
   }
 
   backtestRsiOversold(rsiThreshold: number, holdingPeriod: number): BacktestResult {
-    const trades: Trade[] = [];
-    const closes = this.bars.map((b) => b.c);
+    return this.run(`RSI_OVERSOLD_${rsiThreshold}`, "long", 20, holdingPeriod, (i) => {
+      const rsi = this.rsiAt(i);
 
-    for (let i = 20; i < this.bars.length - holdingPeriod; i++) {
-      const { rsi14: rsi } = analyzeHistory(closes.slice(Math.max(0, i - 14), i + 1));
-
-      if (rsi !== null && rsi < rsiThreshold) {
-        const entryBar = this.bars[i];
-        const exitBar = this.bars[i + holdingPeriod];
-
-        if (!entryBar || !exitBar) {
-          throw new RangeError("Backtest trade requires entry and exit bars");
-        }
-
-        const entryPrice = entryBar.c;
-        const exitPrice = exitBar.c;
-        const pnl = exitPrice - entryPrice;
-        const pnlPercent = (pnl / entryPrice) * 100;
-
-        trades.push({
-          symbol: this.symbol,
-          signal: `RSI_OVERSOLD_${rsiThreshold}`,
-          entryDate: entryBar.t,
-          entryPrice,
-          exitDate: exitBar.t,
-          exitPrice,
-          holdingDays: holdingPeriod,
-          pnl,
-          pnlPercent,
-        });
-
-        i += holdingPeriod;
-      }
-    }
-
-    return this.calculateStats(`RSI_OVERSOLD_${rsiThreshold}`, trades);
+      return rsi !== null && rsi < rsiThreshold;
+    });
   }
 
   backtestRsiOverbought(rsiThreshold: number, holdingPeriod: number): BacktestResult {
-    const trades: Trade[] = [];
-    const closes = this.bars.map((b) => b.c);
+    return this.run(`RSI_OVERBOUGHT_${rsiThreshold}`, "short", 20, holdingPeriod, (i) => {
+      const rsi = this.rsiAt(i);
 
-    for (let i = 20; i < this.bars.length - holdingPeriod; i++) {
-      const { rsi14: rsi } = analyzeHistory(closes.slice(Math.max(0, i - 14), i + 1));
-
-      if (rsi !== null && rsi > rsiThreshold) {
-        const entryBar = this.bars[i];
-        const exitBar = this.bars[i + holdingPeriod];
-
-        if (!entryBar || !exitBar) {
-          throw new RangeError("Backtest trade requires entry and exit bars");
-        }
-
-        const entryPrice = entryBar.c;
-        const exitPrice = exitBar.c;
-        const pnl = entryPrice - exitPrice;
-        const pnlPercent = (pnl / entryPrice) * 100;
-
-        trades.push({
-          symbol: this.symbol,
-          signal: `RSI_OVERBOUGHT_${rsiThreshold}`,
-          entryDate: entryBar.t,
-          entryPrice,
-          exitDate: exitBar.t,
-          exitPrice,
-          holdingDays: holdingPeriod,
-          pnl,
-          pnlPercent,
-        });
-
-        i += holdingPeriod;
-      }
-    }
-
-    return this.calculateStats(`RSI_OVERBOUGHT_${rsiThreshold}`, trades);
+      return rsi !== null && rsi > rsiThreshold;
+    });
   }
 
   backtestMaBullishAlignment(holdingPeriod: number): BacktestResult {
+    return this.run(
+      "MA_BULLISH_ALIGNMENT",
+      "long",
+      50,
+      holdingPeriod,
+      (i) => this.isBullishAt(i) && !this.isBullishAt(i - 1),
+    );
+  }
+
+  private rsiAt(i: number): number | null {
+    return analyzeHistory(this.closes.slice(i - 14, i + 1)).rsi14;
+  }
+
+  private isBullishAt(i: number): boolean {
+    const { sma20, sma50 } = analyzeHistory(this.closes.slice(i - 49, i + 1));
+
+    const price = this.closes[i];
+
+    return (
+      price !== undefined && sma20 !== null && sma50 !== null && price > sma20 && sma20 > sma50
+    );
+  }
+
+  /** Enter at the close of each bar that signals, one position at a time, and exit after the holding period. */
+  private run(
+    strategy: string,
+    side: "long" | "short",
+    firstBar: number,
+    holdingPeriod: number,
+    signals: (i: number) => boolean,
+  ): BacktestResult {
     const trades: Trade[] = [];
-    const closes = this.bars.map((b) => b.c);
 
-    for (let i = 50; i < this.bars.length - holdingPeriod; i++) {
-      const currentPrice = closes[i];
-      const { sma20, sma50 } = analyzeHistory(closes.slice(i - 49, i + 1));
-      const prevPrice = closes[i - 1];
-
-      if (currentPrice === undefined || prevPrice === undefined) {
-        throw new RangeError("Backtest alignment requires current and previous closes");
+    for (let i = firstBar; i < this.bars.length - holdingPeriod; i++) {
+      if (!signals(i)) {
+        continue;
       }
 
-      const { sma20: prevSma20, sma50: prevSma50 } = analyzeHistory(closes.slice(i - 50, i));
-      const isBullish = sma20 !== null && sma50 !== null && currentPrice > sma20 && sma20 > sma50;
+      const entry = this.bars[i];
+      const exit = this.bars[i + holdingPeriod];
 
-      const wasBullish =
-        prevSma20 !== null && prevSma50 !== null && prevPrice > prevSma20 && prevSma20 > prevSma50;
-
-      if (isBullish && !wasBullish) {
-        const entryBar = this.bars[i];
-        const exitBar = this.bars[i + holdingPeriod];
-
-        if (!entryBar || !exitBar) {
-          throw new RangeError("Backtest trade requires entry and exit bars");
-        }
-
-        const entryPrice = entryBar.c;
-        const exitPrice = exitBar.c;
-        const pnl = exitPrice - entryPrice;
-        const pnlPercent = (pnl / entryPrice) * 100;
-
-        trades.push({
-          symbol: this.symbol,
-          signal: "MA_BULLISH_ALIGNMENT",
-          entryDate: entryBar.t,
-          entryPrice,
-          exitDate: exitBar.t,
-          exitPrice,
-          holdingDays: holdingPeriod,
-          pnl,
-          pnlPercent,
-        });
-
-        i += holdingPeriod;
+      if (!entry || !exit) {
+        throw new RangeError("Backtest trade requires entry and exit bars");
       }
+
+      const pnl = side === "long" ? exit.c - entry.c : entry.c - exit.c;
+
+      trades.push({
+        symbol: this.symbol,
+        signal: strategy,
+        entryDate: entry.t,
+        entryPrice: entry.c,
+        exitDate: exit.t,
+        exitPrice: exit.c,
+        holdingDays: holdingPeriod,
+        pnl,
+        pnlPercent: (pnl / entry.c) * 100,
+      });
+
+      i += holdingPeriod;
     }
 
-    return this.calculateStats("MA_BULLISH_ALIGNMENT", trades);
+    return this.calculateStats(strategy, trades);
   }
 
   private calculateStats(strategy: string, trades: Trade[]): BacktestResult {
@@ -190,10 +135,9 @@ export class Backtester {
       };
     }
 
-    const winningTrades = trades.filter((t) => t.pnl > 0);
-    const losingTrades = trades.filter((t) => t.pnl <= 0);
-    const avgPnlPercent = trades.reduce((a, b) => a + b.pnlPercent, 0) / trades.length;
+    const winningTrades = trades.filter((t) => t.pnl > 0).length;
     const totalReturn = trades.reduce((a, b) => a + b.pnlPercent, 0);
+    const avgPnlPercent = totalReturn / trades.length;
 
     let peak = 0;
     let maxDrawdown = 0;
@@ -202,30 +146,23 @@ export class Backtester {
     for (const trade of trades) {
       cumulative += trade.pnlPercent;
 
-      if (cumulative > peak) {
-        peak = cumulative;
-      }
-
-      const drawdown = peak - cumulative;
-
-      if (drawdown > maxDrawdown) {
-        maxDrawdown = drawdown;
-      }
+      peak = Math.max(peak, cumulative);
+      maxDrawdown = Math.max(maxDrawdown, peak - cumulative);
     }
 
-    const returns = trades.map((t) => t.pnlPercent);
-    const meanReturn = returns.reduce((a, b) => a + b, 0) / returns.length;
-    const variance = returns.reduce((a, b) => a + Math.pow(b - meanReturn, 2), 0) / returns.length;
+    const variance =
+      trades.reduce((a, b) => a + (b.pnlPercent - avgPnlPercent) ** 2, 0) / trades.length;
+
     const stdDev = Math.sqrt(variance);
-    const sharpeRatio = stdDev > 0 ? (meanReturn / stdDev) * Math.sqrt(252 / 5) : 0;
+    const sharpeRatio = stdDev > 0 ? (avgPnlPercent / stdDev) * Math.sqrt(252 / 5) : 0;
 
     return {
       strategy,
       symbol: this.symbol,
       totalTrades: trades.length,
-      winningTrades: winningTrades.length,
-      losingTrades: losingTrades.length,
-      winRate: (winningTrades.length / trades.length) * 100,
+      winningTrades,
+      losingTrades: trades.length - winningTrades,
+      winRate: (winningTrades / trades.length) * 100,
       avgPnlPercent,
       totalReturn,
       maxDrawdown,

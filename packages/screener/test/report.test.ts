@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ScreenerService, type ScanResult } from "@trading/screener/services/screener";
+import type { ScanResult } from "@trading/screener/contracts";
+import { ScreenerService } from "@trading/screener/services/screener";
 import { scan, getMovers } from "@/scripts/lib/screener-api.js";
 import { formatMoversBlock, formatScanBlock } from "@/scripts/lib/report.js";
 
