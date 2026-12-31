@@ -2,7 +2,7 @@ import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import { HTTPException } from "hono/http-exception";
 import { cors } from "hono/cors";
 import { secureHeaders } from "hono/secure-headers";
-import { toPublicError, unified } from "@trading/core";
+import { checkProviderHealth, toPublicError } from "@trading/core";
 import { screenerRoutes } from "./routes/screener.js";
 import { quotesRoutes } from "./routes/quotes.js";
 import { chartRoutes } from "./routes/chart.js";
@@ -98,7 +98,7 @@ const healthRoute = createRoute({
 
 // Deep health check (tests all providers)
 app.openapi(healthRoute, async (c) => {
-  const health = await unified.healthCheck();
+  const health = await checkProviderHealth();
   const statusCode = health.status === "unhealthy" ? 503 : 200;
 
   return c.json(health, statusCode);

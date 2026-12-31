@@ -20,19 +20,3 @@ export async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T
     clearTimeout(timeoutId);
   }
 }
-
-export function raceToSuccess<T>(promises: Array<Promise<T | null>>): Promise<T> {
-  return Promise.any(
-    promises.map(async (promise) => {
-      const value = await promise;
-
-      if (value === null) {
-        throw new Error("Provider returned null");
-      }
-
-      return value;
-    }),
-  ).catch((error: AggregateError) => {
-    throw new AggregateError(error.errors, "All providers failed");
-  });
-}

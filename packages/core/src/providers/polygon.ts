@@ -2,22 +2,13 @@
 // Using direct fetch for better type control
 
 import type { z } from "zod";
-import type { Quote, NewsItem } from "../types/index.js";
+import type { Quote } from "../types/index.js";
 import { parseQuote } from "../lib/quote.js";
 import {
   PolygonAggregatesResponseSchema,
-  PolygonNewsResponseSchema,
-  PolygonSnapshotResponseSchema,
-  PolygonTickerDetailsResponseSchema,
-  PolygonMarketStatusResponseSchema,
-  PolygonSplitsResponseSchema,
   PolygonDividendsResponseSchema,
-  PolygonRelatedResponseSchema,
-  type PolygonTickerDetails,
-  type PolygonSplit,
+  PolygonSnapshotResponseSchema,
   type PolygonDividend,
-  type PolygonRelatedCompany,
-  type Bar,
   type PolygonTickerSnapshot,
 } from "../schemas/index.js";
 
@@ -92,139 +83,13 @@ export const polygon = {
     }
   },
 
-  async getAggregates(
-    symbol: string,
-    multiplier: number,
-    timespan: "minute" | "hour" | "day" | "week" | "month",
-    from: string,
-    to: string,
-  ): Promise<Bar[]> {
-    const raw = await polygonFetch(
-      `/v2/aggs/ticker/${symbol}/range/${multiplier}/${timespan}/${from}/${to}`,
-      PolygonAggregatesResponseSchema,
-    );
-
-    if (!raw) {
-      return [];
-    }
-
-    const result = PolygonAggregatesResponseSchema.safeParse(raw);
-
-    if (!result.success) {
-      return [];
-    }
-
-    return (result.data.results ?? []).map((bar) => ({
-      t: new Date(bar.t ?? 0).toISOString(),
-      o: bar.o ?? 0,
-      h: bar.h ?? 0,
-      l: bar.l ?? 0,
-      c: bar.c ?? 0,
-      v: bar.v ?? 0,
-    }));
-  },
-
-  async getTickerDetails(symbol: string): Promise<PolygonTickerDetails | null> {
-    const raw = await polygonFetch(
-      `/v3/reference/tickers/${symbol}`,
-      PolygonTickerDetailsResponseSchema,
-    );
-
-    if (!raw) {
-      return null;
-    }
-
-    const result = PolygonTickerDetailsResponseSchema.safeParse(raw);
-
-    return result.success ? (result.data.results ?? null) : null;
-  },
-
-  async getNews(symbol?: string, limit = 10): Promise<NewsItem[]> {
-    const tickerParam = symbol ? `&ticker=${symbol}` : "";
-
-    const raw = await polygonFetch(
-      `/v2/reference/news?limit=${limit}${tickerParam}`,
-      PolygonNewsResponseSchema,
-    );
-
-    if (!raw) {
-      return [];
-    }
-
-    const result = PolygonNewsResponseSchema.safeParse(raw);
-
-    if (!result.success) {
-      return [];
-    }
-
-    return (result.data.results ?? []).map((n) => ({
-      id: n.id ?? "",
-      symbol: n.tickers?.[0] ?? symbol ?? "",
-      headline: n.title ?? "",
-      summary: n.description ?? "",
-      source: n.publisher?.name ?? "",
-      url: n.article_url ?? "",
-      publishedAt: n.published_utc ?? "",
-      sentiment: n.insights?.[0]?.sentiment,
-    }));
-  },
-
-  async getMarketStatus(): Promise<z.infer<typeof PolygonMarketStatusResponseSchema> | null> {
-    const raw = await polygonFetch(`/v1/marketstatus/now`, PolygonMarketStatusResponseSchema);
-
-    if (!raw) {
-      return null;
-    }
-
-    const result = PolygonMarketStatusResponseSchema.safeParse(raw);
-
-    return result.success ? result.data : null;
-  },
-
-  async getSplits(symbol: string): Promise<PolygonSplit[]> {
-    const raw = await polygonFetch(
-      `/v3/reference/splits?ticker=${symbol}`,
-      PolygonSplitsResponseSchema,
-    );
-
-    if (!raw) {
-      return [];
-    }
-
-    const result = PolygonSplitsResponseSchema.safeParse(raw);
-
-    return result.success ? (result.data.results ?? []) : [];
-  },
-
   async getDividends(symbol: string): Promise<PolygonDividend[]> {
     const raw = await polygonFetch(
       `/v3/reference/dividends?ticker=${symbol}`,
       PolygonDividendsResponseSchema,
     );
 
-    if (!raw) {
-      return [];
-    }
-
-    const result = PolygonDividendsResponseSchema.safeParse(raw);
-
-    return result.success ? (result.data.results ?? []) : [];
-  },
-
-  // Get snapshot (all tickers)
-  async getAllTickersSnapshot(): Promise<PolygonTickerSnapshot[]> {
-    const raw = await polygonFetch(
-      `/v2/snapshot/locale/us/markets/stocks/tickers`,
-      PolygonSnapshotResponseSchema,
-    );
-
-    if (!raw) {
-      return [];
-    }
-
-    const result = PolygonSnapshotResponseSchema.safeParse(raw);
-
-    return result.success ? (result.data.tickers ?? []) : [];
+    return raw?.results ?? [];
   },
 
   async getGainersLosers(direction: "gainers" | "losers"): Promise<PolygonTickerSnapshot[]> {
@@ -233,40 +98,6 @@ export const polygon = {
       PolygonSnapshotResponseSchema,
     );
 
-    if (!raw) {
-      return [];
-    }
-
-    const result = PolygonSnapshotResponseSchema.safeParse(raw);
-
-    return result.success ? (result.data.tickers ?? []) : [];
-  },
-
-  // Get ticker snapshot
-  async getTickerSnapshot(symbol: string): Promise<PolygonTickerSnapshot | null> {
-    const raw = await polygonFetch(
-      `/v2/snapshot/locale/us/markets/stocks/tickers/${symbol}`,
-      PolygonSnapshotResponseSchema,
-    );
-
-    if (!raw) {
-      return null;
-    }
-
-    const result = PolygonSnapshotResponseSchema.safeParse(raw);
-
-    return result.success ? (result.data.ticker ?? null) : null;
-  },
-
-  async getRelatedCompanies(symbol: string): Promise<PolygonRelatedCompany[]> {
-    const raw = await polygonFetch(`/v1/related-companies/${symbol}`, PolygonRelatedResponseSchema);
-
-    if (!raw) {
-      return [];
-    }
-
-    const result = PolygonRelatedResponseSchema.safeParse(raw);
-
-    return result.success ? (result.data.results ?? []) : [];
+    return raw?.tickers ?? [];
   },
 };

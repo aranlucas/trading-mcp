@@ -1,7 +1,6 @@
-// Alpaca API client using the official SDK.
-
 import { z } from "zod";
 import { config } from "../config.js";
+import type { Bar } from "../schemas/index.js";
 import type { Quote, Position, Portfolio, Order, MarketStatus } from "../types/index.js";
 import {
   AppError,
@@ -72,8 +71,6 @@ type AccountSummary = {
   cash: string;
   buying_power: string;
 };
-
-type PriceBar = { t: string; o: number; h: number; l: number; c: number; v: number };
 
 const BrokerAmountSchema = z.string().regex(z.regexes.number).transform(Number).pipe(z.number());
 
@@ -163,11 +160,7 @@ export async function getQuote(symbol: string): Promise<Quote> {
   );
 }
 
-export async function getBars(
-  symbol: string,
-  timeframe = "1Day",
-  limit = 100,
-): Promise<PriceBar[]> {
+export async function getBars(symbol: string, timeframe = "1Day", limit = 100): Promise<Bar[]> {
   const count = z.number().int().min(1).max(10000).safeParse(limit);
 
   if (!count.success) {
@@ -522,7 +515,7 @@ export function mapMarketClock(
   };
 }
 
-// Screener: Get snapshots for multiple symbols
+// Symbols whose quote fails are left out.
 export async function getSnapshots(symbols: string[]): Promise<Map<string, Quote>> {
   const results = new Map<string, Quote>();
 
@@ -538,5 +531,4 @@ export async function getSnapshots(symbols: string[]): Promise<Map<string, Quote
   return results;
 }
 
-// Export the raw client for advanced usage (breaking change: now a getter)
 export const client = getAlpaca();

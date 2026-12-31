@@ -1,27 +1,13 @@
-import { z } from "zod";
-import type { Quote, NewsItem, Signal } from "../types/index.js";
+import type { z } from "zod";
+import type { Quote } from "../types/index.js";
 import {
-  FinnhubCompanyProfileSchema,
-  type FinnhubCompanyProfile,
-  FinnhubNewsSentimentSchema,
-  type FinnhubNewsSentiment,
-  FinnhubRecommendationSchema,
-  type FinnhubRecommendation,
-  FinnhubPriceTargetSchema,
-  type FinnhubPriceTarget,
   FinnhubBasicFinancialsSchema,
-  type FinnhubBasicFinancials,
-  FinnhubSupportResistanceSchema,
-  type FinnhubSupportResistance,
-  FinnhubSocialSentimentSchema,
-  type FinnhubSocialSentiment,
-  type FinnhubEarning,
-  type FinnhubInsiderTransaction,
-  FinnhubQuoteSchema,
-  FinnhubNewsArticleSchema,
-  FinnhubPatternResponseSchema,
   FinnhubEarningsResponseSchema,
   FinnhubInsiderResponseSchema,
+  FinnhubQuoteSchema,
+  type FinnhubBasicFinancials,
+  type FinnhubEarning,
+  type FinnhubInsiderTransaction,
 } from "../schemas/index.js";
 import * as finnhub from "finnhub";
 import { parseQuote } from "../lib/quote.js";
@@ -93,124 +79,6 @@ export const finnhubProvider = {
     }
   },
 
-  async getCompanyProfile(symbol: string): Promise<FinnhubCompanyProfile | null> {
-    if (!apiKey) {
-      return null;
-    }
-
-    try {
-      return await promisify(
-        (cb) => client.companyProfile2({ symbol }, cb),
-        FinnhubCompanyProfileSchema,
-      );
-    } catch {
-      return null;
-    }
-  },
-
-  async getNews(symbol: string, from: string, to: string): Promise<NewsItem[]> {
-    if (!apiKey) {
-      return [];
-    }
-
-    try {
-      const raw = await promisify(
-        (cb) => client.companyNews(symbol, from, to, cb),
-        z.array(FinnhubNewsArticleSchema),
-      );
-
-      const articles = z.array(FinnhubNewsArticleSchema).safeParse(raw);
-
-      if (!articles.success) {
-        return [];
-      }
-
-      return articles.data.map((n) => ({
-        id: String(n.id),
-        symbol,
-        headline: n.headline ?? "",
-        summary: n.summary ?? "",
-        source: n.source ?? "",
-        url: n.url ?? "",
-        publishedAt: n.datetime ? new Date(n.datetime * 1000).toISOString() : "",
-        sentiment: undefined,
-      }));
-    } catch {
-      return [];
-    }
-  },
-
-  async getMarketNews(category = "general"): Promise<NewsItem[]> {
-    if (!apiKey) {
-      return [];
-    }
-
-    try {
-      const raw = await promisify(
-        (cb) => client.marketNews(category, {}, cb),
-        z.array(FinnhubNewsArticleSchema),
-      );
-
-      const articles = z.array(FinnhubNewsArticleSchema).safeParse(raw);
-
-      if (!articles.success) {
-        return [];
-      }
-
-      return articles.data.map((n) => ({
-        id: String(n.id),
-        headline: n.headline ?? "",
-        summary: n.summary ?? "",
-        source: n.source ?? "",
-        url: n.url ?? "",
-        publishedAt: n.datetime ? new Date(n.datetime * 1000).toISOString() : "",
-      }));
-    } catch {
-      return [];
-    }
-  },
-
-  async getNewsSentiment(symbol: string): Promise<FinnhubNewsSentiment | null> {
-    if (!apiKey) {
-      return null;
-    }
-
-    try {
-      return await promisify((cb) => client.newsSentiment(symbol, cb), FinnhubNewsSentimentSchema);
-    } catch {
-      return null;
-    }
-  },
-
-  async getRecommendations(symbol: string): Promise<FinnhubRecommendation[]> {
-    if (!apiKey) {
-      return [];
-    }
-
-    try {
-      const raw = await promisify(
-        (cb) => client.recommendationTrends(symbol, cb),
-        z.array(FinnhubRecommendationSchema),
-      );
-
-      return raw ?? [];
-    } catch {
-      return [];
-    }
-  },
-
-  async getPriceTarget(symbol: string): Promise<FinnhubPriceTarget | null> {
-    if (!apiKey) {
-      return null;
-    }
-
-    try {
-      return await promisify((cb) => client.priceTarget(symbol, cb), FinnhubPriceTargetSchema);
-    } catch {
-      return null;
-    }
-  },
-
   async getEarningsCalendar(from: string, to: string): Promise<FinnhubEarning[]> {
     if (!apiKey) {
       return [];
@@ -222,9 +90,7 @@ export const finnhubProvider = {
         FinnhubEarningsResponseSchema,
       );
 
-      const result = FinnhubEarningsResponseSchema.safeParse(raw);
-
-      return result.success ? (result.data.earningsCalendar ?? []) : [];
+      return raw.earningsCalendar ?? [];
     } catch {
       return [];
     }
@@ -241,23 +107,7 @@ export const finnhubProvider = {
         FinnhubInsiderResponseSchema,
       );
 
-      const result = FinnhubInsiderResponseSchema.safeParse(raw);
-
-      return result.success ? (result.data.data ?? []) : [];
-    } catch {
-      return [];
-    }
-  },
-
-  async getPeers(symbol: string): Promise<string[]> {
-    if (!apiKey) {
-      return [];
-    }
-
-    try {
-      const raw = await promisify((cb) => client.companyPeers(symbol, cb), z.array(z.string()));
-
-      return z.array(z.string()).parse(raw);
+      return raw.data ?? [];
     } catch {
       return [];
     }
@@ -272,69 +122,6 @@ export const finnhubProvider = {
       return await promisify(
         (cb) => client.companyBasicFinancials(symbol, "all", cb),
         FinnhubBasicFinancialsSchema,
-      );
-    } catch {
-      return null;
-    }
-  },
-
-  async getPatternRecognition(symbol: string, resolution: string): Promise<Signal[]> {
-    if (!apiKey) {
-      return [];
-    }
-
-    try {
-      const raw = await promisify(
-        (cb) => client.patternRecognition(symbol, resolution, cb),
-        FinnhubPatternResponseSchema,
-      );
-
-      const result = FinnhubPatternResponseSchema.safeParse(raw);
-
-      if (!result.success) {
-        return [];
-      }
-
-      return (result.data.points ?? []).map((p) => ({
-        symbol,
-        type: p.patternname ?? "PATTERN",
-        direction: p.patterntype === "bullish" ? "bullish" : "bearish",
-        strength: 0.5,
-        timestamp: new Date().toISOString(),
-        description: `${p.patternname ?? "Unknown"} pattern detected`,
-      }));
-    } catch {
-      return [];
-    }
-  },
-
-  async getSupportResistance(
-    symbol: string,
-    resolution: string,
-  ): Promise<FinnhubSupportResistance | null> {
-    if (!apiKey) {
-      return null;
-    }
-
-    try {
-      return await promisify(
-        (cb) => client.supportResistance(symbol, resolution, cb),
-        FinnhubSupportResistanceSchema,
-      );
-    } catch {
-      return null;
-    }
-  },
-
-  async getSocialSentiment(symbol: string): Promise<FinnhubSocialSentiment | null> {
-    if (!apiKey) {
-      return null;
-    }
-
-    try {
-      return await promisify(
-        (cb) => client.socialSentiment(symbol, {}, cb),
-        FinnhubSocialSentimentSchema,
       );
     } catch {
       return null;

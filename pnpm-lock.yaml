@@ -245,9 +245,6 @@ importers:
       '@alpacahq/alpaca-trade-api':
         specifier: 6.3.1
         version: 6.3.1
-      bottleneck:
-        specifier: 2.19.5
-        version: 2.19.5
       cheerio:
         specifier: 1.2.0
         version: 1.2.0

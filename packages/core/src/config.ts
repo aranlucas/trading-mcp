@@ -1,5 +1,3 @@
-// Configuration for trading packages
-
 export interface OrderLimits {
   /** Largest share quantity one order may request. */
   maxQuantity: number;
@@ -15,14 +13,8 @@ export interface AlpacaConfig {
   orderLimits: OrderLimits;
 }
 
-export interface CacheConfig {
-  newsMaxAge: number; // minutes
-  quotesMaxAge: number; // seconds
-}
-
 export interface Config {
   alpaca: AlpacaConfig;
-  cache: CacheConfig;
 }
 
 // Conservative per-order caps for every account mode; raise them deliberately through the environment.
@@ -82,10 +74,6 @@ export function loadConfig(): Config {
         maxQuantity: readOrderLimit("ALPACA_MAX_ORDER_QTY", DEFAULT_ORDER_LIMITS.maxQuantity),
         maxNotional: readOrderLimit("ALPACA_MAX_ORDER_NOTIONAL", DEFAULT_ORDER_LIMITS.maxNotional),
       },
-    },
-    cache: {
-      newsMaxAge: 15,
-      quotesMaxAge: 5,
     },
   };
 }

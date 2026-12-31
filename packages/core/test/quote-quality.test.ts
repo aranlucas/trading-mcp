@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { finviz, createUnified, yahoo, finnhub, polygon } from "@/providers/index.js";
+import { finviz } from "@/providers/finviz.js";
 import { normalizeYahooQuote } from "@/providers/yahoo.js";
-import { ProviderError } from "@/lib/errors.js";
 import { quoteChange } from "@/lib/quote.js";
 
 function snapshot(price: string, fields = "", symbol = "AAPL") {
@@ -24,28 +23,6 @@ describe("Finviz quote quality", () => {
   ])("rejects missing, conflicting or wrong response identity", async (html) => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(html)));
     expect(await finviz.getQuote("AAPL")).toBeNull();
-  });
-
-  it("a wrong-ticker page cannot win a race or earn provider success metrics", async () => {
-    vi.useFakeTimers();
-    vi.spyOn(finnhub, "isConfigured").mockReturnValue(false);
-    vi.spyOn(polygon, "isConfigured").mockReturnValue(false);
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(snapshot("500", "", "MSFT"))));
-    vi.spyOn(yahoo, "getQuoteNormalized").mockImplementation(async () => {
-      await new Promise((resolve) => {
-        setTimeout(resolve, 25);
-      });
-
-      return normalizeYahooQuote({ symbol: "AAPL", regularMarketPrice: 100 });
-    });
-    const source = createUnified({ quoteRetries: 0 });
-    const result = source.getQuote("AAPL");
-    await vi.advanceTimersByTimeAsync(30);
-    await expect(result).resolves.toMatchObject({ symbol: "AAPL", source: "yahoo", price: 100 });
-    expect(source.getProviderMetrics().providers.finviz?.getQuote?.totals).toMatchObject({
-      success: 0,
-      failure: 1,
-    });
   });
 
   it("rejects a rate-limited response even when its body contains a usable quote", async () => {
@@ -167,39 +144,6 @@ describe("Yahoo quote availability", () => {
       retrievedAt: "2026-10-26T10:00:00.000Z",
     });
   });
-});
-
-describe("Unified quote validation boundary", () => {
-  it("rejects provider provenance mismatches before recording success", async () => {
-    vi.spyOn(finnhub, "isConfigured").mockReturnValue(false);
-    vi.spyOn(polygon, "isConfigured").mockReturnValue(false);
-    const quote = normalizeYahooQuote({ symbol: "AAPL", regularMarketPrice: 100 });
-    vi.spyOn(yahoo, "getQuoteNormalized").mockResolvedValue({ ...quote, source: "finviz" });
-    vi.spyOn(finviz, "getQuote").mockResolvedValue(null);
-    const source = createUnified({ quoteRetries: 0 });
-    await expect(source.getQuote("AAPL")).rejects.toBeInstanceOf(ProviderError);
-    expect(source.getProviderMetrics().providers.yahoo?.getQuote?.totals).toMatchObject({
-      success: 0,
-      failure: 1,
-    });
-  });
-
-  it.each([0, Number.POSITIVE_INFINITY])(
-    "does not record invalid provider price %s as success",
-    async (price) => {
-      vi.spyOn(finnhub, "isConfigured").mockReturnValue(false);
-      vi.spyOn(polygon, "isConfigured").mockReturnValue(false);
-      const quote = normalizeYahooQuote({ symbol: "AAPL", regularMarketPrice: 100 }, "AAPL");
-      vi.spyOn(yahoo, "getQuoteNormalized").mockResolvedValue({ ...quote, price });
-      vi.spyOn(finviz, "getQuote").mockResolvedValue(null);
-      const source = createUnified({ quoteRetries: 0 });
-      await expect(source.getQuote("AAPL")).rejects.toBeInstanceOf(ProviderError);
-      expect(source.getProviderMetrics().providers.yahoo?.getQuote?.totals).toMatchObject({
-        success: 0,
-        failure: 1,
-      });
-    },
-  );
 });
 
 it("preserves unavailable change inputs and does not emit arithmetic overflow", () => {
