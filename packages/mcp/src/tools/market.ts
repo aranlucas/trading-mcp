@@ -1,22 +1,13 @@
-import { toolError } from "./result.js";
-// Market data tools
-
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { alpaca as alpacaProvider } from "@trading/core";
+import type { alpaca as alpacaProvider } from "@trading/core";
+import { jsonResult } from "./result.js";
 
 export type MarketDependencies = {
   alpaca: Pick<typeof alpacaProvider, "getBars" | "getMarketClock" | "getQuote">;
 };
 
-const defaultDependencies: MarketDependencies = { alpaca: alpacaProvider };
-
-export function registerMarketTools(
-  server: McpServer,
-  dependencies: MarketDependencies = defaultDependencies,
-) {
-  const { alpaca } = dependencies;
-
+export function registerMarketTools(server: McpServer, { alpaca }: MarketDependencies) {
   server.registerTool(
     "get_quote",
     {
@@ -28,17 +19,7 @@ export function registerMarketTools(
       }),
       annotations: { readOnlyHint: true },
     },
-    async ({ symbol }) => {
-      try {
-        const quote = await alpaca.getQuote(symbol.toUpperCase());
-
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify(quote, null, 2) }],
-        };
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    ({ symbol }) => jsonResult(() => alpaca.getQuote(symbol.toUpperCase())),
   );
 
   server.registerTool(
@@ -57,17 +38,8 @@ export function registerMarketTools(
       }),
       annotations: { readOnlyHint: true },
     },
-    async ({ symbol, timeframe, limit }) => {
-      try {
-        const bars = await alpaca.getBars(symbol.toUpperCase(), timeframe, limit);
-
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify(bars, null, 2) }],
-        };
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    ({ symbol, timeframe, limit }) =>
+      jsonResult(() => alpaca.getBars(symbol.toUpperCase(), timeframe, limit)),
   );
 
   server.registerTool(
@@ -78,16 +50,6 @@ export function registerMarketTools(
       inputSchema: z.object({}),
       annotations: { readOnlyHint: true },
     },
-    async () => {
-      try {
-        const status = await alpaca.getMarketClock();
-
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify(status, null, 2) }],
-        };
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    () => jsonResult(() => alpaca.getMarketClock()),
   );
 }

@@ -1,107 +1,120 @@
-import { toolError } from "./result.js";
-// Screener tools - find stocks by criteria
-
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import {
+import type {
+  FinvizScreenerResult,
   finviz as finvizProvider,
   polygon as polygonProvider,
   yahoo as yahooProvider,
-  type FinvizScreenerResult,
-  type PolygonTickerSnapshot,
 } from "@trading/core";
+import { jsonResult } from "./result.js";
 
-// Screener result with source
-interface ScreenerResult {
-  symbol: string;
-  price?: number;
-  change?: number;
-  changePercent?: number;
-  volume?: number;
-  source: string;
-}
+type FinvizScreen =
+  | "getMostVolatile"
+  | "getNewHighs"
+  | "getNewLows"
+  | "getOverbought"
+  | "getOversold"
+  | "getUnusualVolume";
+
+type ScreenTool = {
+  name: string;
+  title: string;
+  description: string;
+  screen: FinvizScreen;
+};
 
 export type ScreenerDependencies = {
   polygon: Pick<typeof polygonProvider, "getGainersLosers" | "isConfigured">;
   yahoo: Pick<typeof yahooProvider, "getTrending" | "search">;
-  finviz: Pick<
-    typeof finvizProvider,
-    | "getGainers"
-    | "getLosers"
-    | "getMostVolatile"
-    | "getNewHighs"
-    | "getNewLows"
-    | "getOverbought"
-    | "getOversold"
-    | "getUnusualVolume"
-  >;
+  finviz: Pick<typeof finvizProvider, "getGainers" | "getLosers" | FinvizScreen>;
 };
 
-const defaultDependencies: ScreenerDependencies = {
-  yahoo: yahooProvider,
-  finviz: finvizProvider,
-  polygon: polygonProvider,
-};
+const limitSchema = z.object({
+  limit: z.number().min(1).max(50).default(20).describe("Number of results"),
+});
+
+const finvizScreens: ScreenTool[] = [
+  {
+    name: "get_oversold",
+    title: "Get Oversold Stocks",
+    description: "Get stocks with RSI below 30 (potentially undervalued)",
+    screen: "getOversold",
+  },
+  {
+    name: "get_overbought",
+    title: "Get Overbought Stocks",
+    description: "Get stocks with RSI above 70 (potentially overvalued)",
+    screen: "getOverbought",
+  },
+  {
+    name: "get_unusual_volume",
+    title: "Get Unusual Volume",
+    description: "Get stocks with unusually high trading volume",
+    screen: "getUnusualVolume",
+  },
+  {
+    name: "get_new_highs",
+    title: "Get New 52-Week Highs",
+    description: "Get stocks hitting new 52-week highs",
+    screen: "getNewHighs",
+  },
+  {
+    name: "get_new_lows",
+    title: "Get New 52-Week Lows",
+    description: "Get stocks hitting new 52-week lows",
+    screen: "getNewLows",
+  },
+  {
+    name: "get_volatile",
+    title: "Get Most Volatile",
+    description: "Get stocks with highest volatility",
+    screen: "getMostVolatile",
+  },
+];
 
 export function registerScreenerTools(
   server: McpServer,
-  dependencies: ScreenerDependencies = defaultDependencies,
+  { yahoo, finviz, polygon }: ScreenerDependencies,
 ) {
-  const { yahoo, finviz, polygon } = dependencies;
+  // Polygon has better data, but needs a key and can return nothing.
+  async function movers(
+    direction: "gainers" | "losers",
+    limit: number,
+    fallback: (limit: number) => Promise<FinvizScreenerResult[]>,
+  ) {
+    const snapshots = polygon.isConfigured() ? await polygon.getGainersLosers(direction) : [];
+
+    if (snapshots.length > 0) {
+      return snapshots.slice(0, limit).map((t) => ({
+        symbol: t.ticker,
+        price: t.day?.c ?? t.prevDay?.c,
+        change: t.todaysChange,
+        changePercent: t.todaysChangePerc,
+        volume: t.day?.v,
+        source: "polygon",
+      }));
+    }
+
+    const results = await fallback(limit);
+
+    return results.map((t) => ({
+      symbol: t.symbol,
+      price: t.price,
+      changePercent: t.changePercent,
+      volume: t.volume,
+      source: "finviz",
+    }));
+  }
 
   server.registerTool(
     "get_gainers",
     {
       title: "Get Top Gainers",
       description: "Get stocks with the biggest gains today",
-      inputSchema: z.object({
-        limit: z.number().min(1).max(50).default(20).describe("Number of results"),
-      }),
+      inputSchema: limitSchema,
       annotations: { readOnlyHint: true },
     },
-    async ({ limit }) => {
-      try {
-        const results: ScreenerResult[] = [];
-
-        // Try Polygon first (better data)
-        if (polygon.isConfigured()) {
-          const pgGainers = await polygon.getGainersLosers("gainers");
-
-          if (pgGainers.length > 0) {
-            results.push(
-              ...pgGainers.slice(0, limit).map((t: PolygonTickerSnapshot) => ({
-                symbol: t.ticker,
-                price: t.day?.c ?? t.prevDay?.c,
-                change: t.todaysChange,
-                changePercent: t.todaysChangePerc,
-                volume: t.day?.v,
-                source: "polygon",
-              })),
-            );
-          }
-        }
-
-        // Fallback to Finviz
-        if (results.length === 0) {
-          const fvGainers = await finviz.getGainers(limit);
-          results.push(
-            ...fvGainers.map((t: FinvizScreenerResult) => ({
-              symbol: t.symbol,
-              price: t.price,
-              changePercent: t.changePercent,
-              volume: t.volume,
-              source: "finviz",
-            })),
-          );
-        }
-
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify(results, null, 2) }],
-        };
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    ({ limit }) => jsonResult(() => movers("gainers", limit, (n) => finviz.getGainers(n))),
   );
 
   server.registerTool(
@@ -109,302 +122,41 @@ export function registerScreenerTools(
     {
       title: "Get Top Losers",
       description: "Get stocks with the biggest losses today",
-      inputSchema: z.object({
-        limit: z.number().min(1).max(50).default(20).describe("Number of results"),
-      }),
+      inputSchema: limitSchema,
       annotations: { readOnlyHint: true },
     },
-    async ({ limit }) => {
-      try {
-        const results: ScreenerResult[] = [];
-
-        // Try Polygon first
-        if (polygon.isConfigured()) {
-          const pgLosers = await polygon.getGainersLosers("losers");
-
-          if (pgLosers.length > 0) {
-            results.push(
-              ...pgLosers.slice(0, limit).map((t: PolygonTickerSnapshot) => ({
-                symbol: t.ticker,
-                price: t.day?.c ?? t.prevDay?.c,
-                change: t.todaysChange,
-                changePercent: t.todaysChangePerc,
-                volume: t.day?.v,
-                source: "polygon",
-              })),
-            );
-          }
-        }
-
-        // Fallback to Finviz
-        if (results.length === 0) {
-          const fvLosers = await finviz.getLosers(limit);
-          results.push(
-            ...fvLosers.map((t: FinvizScreenerResult) => ({
-              symbol: t.symbol,
-              price: t.price,
-              changePercent: t.changePercent,
-              volume: t.volume,
-              source: "finviz",
-            })),
-          );
-        }
-
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify(results, null, 2) }],
-        };
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    ({ limit }) => jsonResult(() => movers("losers", limit, (n) => finviz.getLosers(n))),
   );
 
-  server.registerTool(
-    "get_oversold",
-    {
-      title: "Get Oversold Stocks",
-      description: "Get stocks with RSI below 30 (potentially undervalued)",
-      inputSchema: z.object({
-        limit: z.number().min(1).max(50).default(20).describe("Number of results"),
-      }),
-      annotations: { readOnlyHint: true },
-    },
-    async ({ limit }) => {
-      try {
-        const results = await finviz.getOversold();
+  for (const { name, title, description, screen } of finvizScreens) {
+    server.registerTool(
+      name,
+      { title, description, inputSchema: limitSchema, annotations: { readOnlyHint: true } },
+      ({ limit }) =>
+        jsonResult(async () => {
+          const results = await finviz[screen]();
 
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                results.slice(0, limit).map((t: FinvizScreenerResult) => ({
-                  ...t,
-                  source: "finviz",
-                })),
-                null,
-                2,
-              ),
-            },
-          ],
-        };
-      } catch (error) {
-        return toolError(error);
-      }
-    },
-  );
-
-  server.registerTool(
-    "get_overbought",
-    {
-      title: "Get Overbought Stocks",
-      description: "Get stocks with RSI above 70 (potentially overvalued)",
-      inputSchema: z.object({
-        limit: z.number().min(1).max(50).default(20).describe("Number of results"),
-      }),
-      annotations: { readOnlyHint: true },
-    },
-    async ({ limit }) => {
-      try {
-        const results = await finviz.getOverbought();
-
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                results.slice(0, limit).map((t: FinvizScreenerResult) => ({
-                  ...t,
-                  source: "finviz",
-                })),
-                null,
-                2,
-              ),
-            },
-          ],
-        };
-      } catch (error) {
-        return toolError(error);
-      }
-    },
-  );
-
-  server.registerTool(
-    "get_unusual_volume",
-    {
-      title: "Get Unusual Volume",
-      description: "Get stocks with unusually high trading volume",
-      inputSchema: z.object({
-        limit: z.number().min(1).max(50).default(20).describe("Number of results"),
-      }),
-      annotations: { readOnlyHint: true },
-    },
-    async ({ limit }) => {
-      try {
-        const results = await finviz.getUnusualVolume();
-
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                results.slice(0, limit).map((t: FinvizScreenerResult) => ({
-                  ...t,
-                  source: "finviz",
-                })),
-                null,
-                2,
-              ),
-            },
-          ],
-        };
-      } catch (error) {
-        return toolError(error);
-      }
-    },
-  );
-
-  server.registerTool(
-    "get_new_highs",
-    {
-      title: "Get New 52-Week Highs",
-      description: "Get stocks hitting new 52-week highs",
-      inputSchema: z.object({
-        limit: z.number().min(1).max(50).default(20).describe("Number of results"),
-      }),
-      annotations: { readOnlyHint: true },
-    },
-    async ({ limit }) => {
-      try {
-        const results = await finviz.getNewHighs();
-
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                results.slice(0, limit).map((t: FinvizScreenerResult) => ({
-                  ...t,
-                  source: "finviz",
-                })),
-                null,
-                2,
-              ),
-            },
-          ],
-        };
-      } catch (error) {
-        return toolError(error);
-      }
-    },
-  );
-
-  server.registerTool(
-    "get_new_lows",
-    {
-      title: "Get New 52-Week Lows",
-      description: "Get stocks hitting new 52-week lows",
-      inputSchema: z.object({
-        limit: z.number().min(1).max(50).default(20).describe("Number of results"),
-      }),
-      annotations: { readOnlyHint: true },
-    },
-    async ({ limit }) => {
-      try {
-        const results = await finviz.getNewLows();
-
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                results.slice(0, limit).map((t: FinvizScreenerResult) => ({
-                  ...t,
-                  source: "finviz",
-                })),
-                null,
-                2,
-              ),
-            },
-          ],
-        };
-      } catch (error) {
-        return toolError(error);
-      }
-    },
-  );
-
-  server.registerTool(
-    "get_volatile",
-    {
-      title: "Get Most Volatile",
-      description: "Get stocks with highest volatility",
-      inputSchema: z.object({
-        limit: z.number().min(1).max(50).default(20).describe("Number of results"),
-      }),
-      annotations: { readOnlyHint: true },
-    },
-    async ({ limit }) => {
-      try {
-        const results = await finviz.getMostVolatile();
-
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                results.slice(0, limit).map((t: FinvizScreenerResult) => ({
-                  ...t,
-                  source: "finviz",
-                })),
-                null,
-                2,
-              ),
-            },
-          ],
-        };
-      } catch (error) {
-        return toolError(error);
-      }
-    },
-  );
+          return results.slice(0, limit).map((t) => ({ ...t, source: "finviz" }));
+        }),
+    );
+  }
 
   server.registerTool(
     "get_trending",
     {
       title: "Get Trending Tickers",
       description: "Get currently trending stock tickers",
-      inputSchema: z.object({
-        limit: z.number().min(1).max(50).default(20).describe("Number of results"),
-      }),
+      inputSchema: limitSchema,
       annotations: { readOnlyHint: true },
     },
-    async ({ limit }) => {
-      try {
+    ({ limit }) =>
+      jsonResult(async () => {
         const results = await yahoo.getTrending(limit);
 
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                results.map((t) => ({
-                  symbol: t.symbol,
-                  source: "yahoo",
-                })),
-                null,
-                2,
-              ),
-            },
-          ],
-        };
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+        return results.map((t) => ({ symbol: t.symbol, source: "yahoo" }));
+      }),
   );
 
-  // Search symbols
   server.registerTool(
     "search_symbols",
     {
@@ -415,16 +167,6 @@ export function registerScreenerTools(
       }),
       annotations: { readOnlyHint: true },
     },
-    async ({ query }) => {
-      try {
-        const results = await yahoo.search(query);
-
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify(results, null, 2) }],
-        };
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    ({ query }) => jsonResult(() => yahoo.search(query)),
   );
 }

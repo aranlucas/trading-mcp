@@ -1,9 +1,7 @@
-import { toolError } from "./result.js";
-// Order management tools
-
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { alpaca as alpacaProvider, toPublicError } from "@trading/core";
+import { jsonResult } from "./result.js";
 
 export type OrderDependencies = {
   alpaca: Pick<
@@ -21,10 +19,8 @@ const defaultDependencies: OrderDependencies = { alpaca: alpacaProvider };
 
 export function registerOrderTools(
   server: McpServer,
-  dependencies: OrderDependencies = defaultDependencies,
+  { alpaca }: OrderDependencies = defaultDependencies,
 ) {
-  const { alpaca } = dependencies;
-
   server.registerTool(
     "place_order",
     {
@@ -124,22 +120,12 @@ export function registerOrderTools(
       }),
       annotations: { readOnlyHint: true },
     },
-    async ({ clientOrderId }) => {
-      try {
+    ({ clientOrderId }) =>
+      jsonResult(async () => {
         const order = await alpaca.getOrderByClientOrderId(clientOrderId);
 
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify({ accountMode: alpaca.getAccountMode(), ...order }, null, 2),
-            },
-          ],
-        };
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+        return { accountMode: alpaca.getAccountMode(), ...order };
+      }),
   );
 
   server.registerTool(
@@ -152,22 +138,12 @@ export function registerOrderTools(
       }),
       annotations: { readOnlyHint: true },
     },
-    async ({ orderId }) => {
-      try {
+    ({ orderId }) =>
+      jsonResult(async () => {
         const order = await alpaca.getOrder(orderId);
 
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify({ accountMode: alpaca.getAccountMode(), ...order }, null, 2),
-            },
-          ],
-        };
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+        return { accountMode: alpaca.getAccountMode(), ...order };
+      }),
   );
 
   server.registerTool(
@@ -180,22 +156,12 @@ export function registerOrderTools(
       }),
       annotations: { readOnlyHint: true },
     },
-    async ({ status }) => {
-      try {
+    ({ status }) =>
+      jsonResult(async () => {
         const orders = await alpaca.getOrders(status);
 
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify({ accountMode: alpaca.getAccountMode(), orders }, null, 2),
-            },
-          ],
-        };
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+        return { accountMode: alpaca.getAccountMode(), orders };
+      }),
   );
 
   server.registerTool(

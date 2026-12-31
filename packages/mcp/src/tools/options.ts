@@ -1,47 +1,112 @@
-import { toolError } from "./result.js";
-// Options tools - get options chain data
-
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { yahoo as yahooProvider, type YahooOptionContract } from "@trading/core";
+import type { YahooOptionContract, yahoo as yahooProvider } from "@trading/core";
+import { jsonResult } from "./result.js";
 
-// Helper to safely get numeric value
-function num(value: number | undefined): number {
-  return value ?? 0;
+type OptionType = "call" | "put";
+
+type ContractTotal = "volume" | "openInterest" | "impliedVolatility";
+
+function round2(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+function total(contracts: YahooOptionContract[], field: ContractTotal): number {
+  return contracts.reduce((sum, contract) => sum + (contract[field] ?? 0), 0);
+}
+
+function topBy(contracts: YahooOptionContract[], field: ContractTotal, limit: number) {
+  return contracts.toSorted((a, b) => (b[field] ?? 0) - (a[field] ?? 0)).slice(0, limit);
+}
+
+function chain(contracts: YahooOptionContract[]) {
+  return contracts.map((contract) => ({
+    strike: contract.strike,
+    expiration: contract.expiration,
+    bid: contract.bid,
+    ask: contract.ask,
+    last: contract.lastPrice,
+    volume: contract.volume,
+    openInterest: contract.openInterest,
+    impliedVolatility: contract.impliedVolatility,
+    inTheMoney: contract.inTheMoney,
+  }));
+}
+
+function highIV(type: OptionType, contracts: YahooOptionContract[], minIV: number) {
+  const matches = contracts.filter((contract) => (contract.impliedVolatility ?? 0) >= minIV);
+
+  return topBy(matches, "impliedVolatility", 15).map((contract) => ({
+    type,
+    strike: contract.strike,
+    expiration: contract.expiration,
+    bid: contract.bid,
+    ask: contract.ask,
+    iv: contract.impliedVolatility,
+    volume: contract.volume,
+    openInterest: contract.openInterest,
+    inTheMoney: contract.inTheMoney,
+  }));
+}
+
+function activity(type: OptionType, contract: YahooOptionContract, volOIRatio?: number) {
+  return {
+    type,
+    strike: contract.strike,
+    expiration: contract.expiration,
+    bid: contract.bid,
+    ask: contract.ask,
+    last: contract.lastPrice,
+    volume: contract.volume,
+    openInterest: contract.openInterest,
+    volOIRatio,
+    iv: contract.impliedVolatility,
+    inTheMoney: contract.inTheMoney,
+  };
+}
+
+function unusualActivity(type: OptionType, contracts: YahooOptionContract[]) {
+  return contracts
+    .flatMap((contract) => {
+      const { volume = 0, openInterest = 0 } = contract;
+
+      return openInterest > 0 && volume > openInterest
+        ? [{ contract, ratio: volume / openInterest }]
+        : [];
+    })
+    .toSorted((a, b) => b.ratio - a.ratio)
+    .slice(0, 10)
+    .map(({ contract, ratio }) => activity(type, contract, round2(ratio)));
 }
 
 // Volume on a contract with no open interest has no ratio to rank by, so rank by volume.
-function zeroOpenInterestActivity(type: "call" | "put", contracts: YahooOptionContract[]) {
-  return contracts
-    .filter((contract) => contract.openInterest === 0 && num(contract.volume) > 0)
-    .toSorted((a, b) => num(b.volume) - num(a.volume))
-    .slice(0, 10)
-    .map((contract) => ({
-      type,
-      strike: contract.strike,
-      expiration: contract.expiration,
-      bid: contract.bid,
-      ask: contract.ask,
-      last: contract.lastPrice,
-      volume: contract.volume,
-      openInterest: contract.openInterest,
-      iv: contract.impliedVolatility,
-      inTheMoney: contract.inTheMoney,
-    }));
+function zeroOpenInterestActivity(type: OptionType, contracts: YahooOptionContract[]) {
+  const traded = contracts.filter(
+    (contract) => contract.openInterest === 0 && (contract.volume ?? 0) > 0,
+  );
+
+  return topBy(traded, "volume", 10).map((contract) => activity(type, contract));
+}
+
+function averageIVPercent(contracts: YahooOptionContract[]): number {
+  return contracts.length === 0
+    ? 0
+    : Math.round((total(contracts, "impliedVolatility") / contracts.length) * 10_000) / 100;
+}
+
+function mostActiveStrikes(contracts: YahooOptionContract[]) {
+  return topBy(contracts, "volume", 5).map(({ strike, volume, openInterest }) => ({
+    strike,
+    volume,
+    oi: openInterest,
+  }));
 }
 
 export type OptionsDependencies = {
   yahoo: Pick<typeof yahooProvider, "getOptions" | "getOptionsForExpiration">;
 };
 
-const defaultDependencies: OptionsDependencies = { yahoo: yahooProvider };
-
-export function registerOptionsTools(
-  server: McpServer,
-  dependencies: OptionsDependencies = defaultDependencies,
-) {
-  const { yahoo } = dependencies;
-
+export function registerOptionsTools(server: McpServer, { yahoo }: OptionsDependencies) {
   server.registerTool(
     "get_options_chain",
     {
@@ -53,47 +118,20 @@ export function registerOptionsTools(
       }),
       annotations: { readOnlyHint: true },
     },
-    async ({ symbol }) => {
-      try {
-        const options = await yahoo.getOptions(symbol.toUpperCase());
-
-        const result = {
-          symbol: symbol.toUpperCase(),
-          expirationDates: options.expirationDates,
-          nearestExpiration: options.expirationDates?.[0] ?? null,
-          callsCount: options.calls?.length ?? 0,
-          putsCount: options.puts?.length ?? 0,
-          calls: options.calls?.map((c: YahooOptionContract) => ({
-            strike: c.strike,
-            expiration: c.expiration,
-            bid: c.bid,
-            ask: c.ask,
-            last: c.lastPrice,
-            volume: c.volume,
-            openInterest: c.openInterest,
-            impliedVolatility: c.impliedVolatility,
-            inTheMoney: c.inTheMoney,
-          })),
-          puts: options.puts?.map((p: YahooOptionContract) => ({
-            strike: p.strike,
-            expiration: p.expiration,
-            bid: p.bid,
-            ask: p.ask,
-            last: p.lastPrice,
-            volume: p.volume,
-            openInterest: p.openInterest,
-            impliedVolatility: p.impliedVolatility,
-            inTheMoney: p.inTheMoney,
-          })),
-        };
+    ({ symbol }) =>
+      jsonResult(async () => {
+        const { expirationDates, calls, puts } = await yahoo.getOptions(symbol.toUpperCase());
 
         return {
-          content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }],
+          symbol: symbol.toUpperCase(),
+          expirationDates,
+          nearestExpiration: expirationDates?.[0] ?? null,
+          callsCount: calls.length,
+          putsCount: puts.length,
+          calls: chain(calls),
+          puts: chain(puts),
         };
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+      }),
   );
 
   server.registerTool(
@@ -107,20 +145,10 @@ export function registerOptionsTools(
       }),
       annotations: { readOnlyHint: true },
     },
-    async ({ symbol, expiration }) => {
-      try {
-        const options = await yahoo.getOptionsForExpiration(symbol.toUpperCase(), expiration);
-
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify(options, null, 2) }],
-        };
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    ({ symbol, expiration }) =>
+      jsonResult(() => yahoo.getOptionsForExpiration(symbol.toUpperCase(), expiration)),
   );
 
-  // Find high IV options
   server.registerTool(
     "get_high_iv_options",
     {
@@ -132,69 +160,17 @@ export function registerOptionsTools(
       }),
       annotations: { readOnlyHint: true },
     },
-    async ({ symbol, minIV }) => {
-      try {
-        const options = await yahoo.getOptions(symbol.toUpperCase());
-
-        const highIVCalls = (options.calls ?? [])
-          .filter((c: YahooOptionContract) => num(c.impliedVolatility) >= minIV)
-          .toSorted(
-            (a: YahooOptionContract, b: YahooOptionContract) =>
-              num(b.impliedVolatility) - num(a.impliedVolatility),
-          )
-          .slice(0, 15)
-          .map((c: YahooOptionContract) => ({
-            type: "call",
-            strike: c.strike,
-            expiration: c.expiration,
-            bid: c.bid,
-            ask: c.ask,
-            iv: c.impliedVolatility,
-            volume: c.volume,
-            openInterest: c.openInterest,
-            inTheMoney: c.inTheMoney,
-          }));
-
-        const highIVPuts = (options.puts ?? [])
-          .filter((p: YahooOptionContract) => num(p.impliedVolatility) >= minIV)
-          .toSorted(
-            (a: YahooOptionContract, b: YahooOptionContract) =>
-              num(b.impliedVolatility) - num(a.impliedVolatility),
-          )
-          .slice(0, 15)
-          .map((p: YahooOptionContract) => ({
-            type: "put",
-            strike: p.strike,
-            expiration: p.expiration,
-            bid: p.bid,
-            ask: p.ask,
-            iv: p.impliedVolatility,
-            volume: p.volume,
-            openInterest: p.openInterest,
-            inTheMoney: p.inTheMoney,
-          }));
+    ({ symbol, minIV }) =>
+      jsonResult(async () => {
+        const { calls, puts } = await yahoo.getOptions(symbol.toUpperCase());
 
         return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  symbol: symbol.toUpperCase(),
-                  minIVThreshold: minIV,
-                  highIVCalls,
-                  highIVPuts,
-                },
-                null,
-                2,
-              ),
-            },
-          ],
+          symbol: symbol.toUpperCase(),
+          minIVThreshold: minIV,
+          highIVCalls: highIV("call", calls, minIV),
+          highIVPuts: highIV("put", puts, minIV),
         };
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+      }),
   );
 
   server.registerTool(
@@ -208,80 +184,19 @@ export function registerOptionsTools(
       }),
       annotations: { readOnlyHint: true },
     },
-    async ({ symbol }) => {
-      try {
-        const options = await yahoo.getOptions(symbol.toUpperCase());
-
-        // Find options where volume > open interest (unusual activity)
-        const unusualCalls = (options.calls ?? [])
-          .filter((c: YahooOptionContract) => num(c.volume) > 0 && num(c.openInterest) > 0)
-          .map((c: YahooOptionContract) => ({
-            ...c,
-            volOIRatio: num(c.volume) / num(c.openInterest),
-          }))
-          .filter((c) => c.volOIRatio > 1)
-          .toSorted((a, b) => b.volOIRatio - a.volOIRatio)
-          .slice(0, 10)
-          .map((c) => ({
-            type: "call",
-            strike: c.strike,
-            expiration: c.expiration,
-            bid: c.bid,
-            ask: c.ask,
-            last: c.lastPrice,
-            volume: c.volume,
-            openInterest: c.openInterest,
-            volOIRatio: Math.round(c.volOIRatio * 100) / 100,
-            iv: c.impliedVolatility,
-            inTheMoney: c.inTheMoney,
-          }));
-
-        const unusualPuts = (options.puts ?? [])
-          .filter((p: YahooOptionContract) => num(p.volume) > 0 && num(p.openInterest) > 0)
-          .map((p: YahooOptionContract) => ({
-            ...p,
-            volOIRatio: num(p.volume) / num(p.openInterest),
-          }))
-          .filter((p) => p.volOIRatio > 1)
-          .toSorted((a, b) => b.volOIRatio - a.volOIRatio)
-          .slice(0, 10)
-          .map((p) => ({
-            type: "put",
-            strike: p.strike,
-            expiration: p.expiration,
-            bid: p.bid,
-            ask: p.ask,
-            last: p.lastPrice,
-            volume: p.volume,
-            openInterest: p.openInterest,
-            volOIRatio: Math.round(p.volOIRatio * 100) / 100,
-            iv: p.impliedVolatility,
-            inTheMoney: p.inTheMoney,
-          }));
+    ({ symbol }) =>
+      jsonResult(async () => {
+        const { calls, puts } = await yahoo.getOptions(symbol.toUpperCase());
 
         return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  symbol: symbol.toUpperCase(),
-                  description: "Options where today's volume exceeds open interest",
-                  unusualCalls,
-                  unusualPuts,
-                  zeroOpenInterestCalls: zeroOpenInterestActivity("call", options.calls ?? []),
-                  zeroOpenInterestPuts: zeroOpenInterestActivity("put", options.puts ?? []),
-                },
-                null,
-                2,
-              ),
-            },
-          ],
+          symbol: symbol.toUpperCase(),
+          description: "Options where today's volume exceeds open interest",
+          unusualCalls: unusualActivity("call", calls),
+          unusualPuts: unusualActivity("put", puts),
+          zeroOpenInterestCalls: zeroOpenInterestActivity("call", calls),
+          zeroOpenInterestPuts: zeroOpenInterestActivity("put", puts),
         };
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+      }),
   );
 
   server.registerTool(
@@ -294,110 +209,30 @@ export function registerOptionsTools(
       }),
       annotations: { readOnlyHint: true },
     },
-    async ({ symbol }) => {
-      try {
-        const options = await yahoo.getOptions(symbol.toUpperCase());
+    ({ symbol }) =>
+      jsonResult(async () => {
+        const { expirationDates, calls, puts } = await yahoo.getOptions(symbol.toUpperCase());
+        const volume = { calls: total(calls, "volume"), puts: total(puts, "volume") };
 
-        const calls = options.calls ?? [];
-        const puts = options.puts ?? [];
-
-        const totalCallVolume = calls.reduce(
-          (sum: number, c: YahooOptionContract) => sum + num(c.volume),
-          0,
-        );
-
-        const totalPutVolume = puts.reduce(
-          (sum: number, p: YahooOptionContract) => sum + num(p.volume),
-          0,
-        );
-
-        const totalCallOI = calls.reduce(
-          (sum: number, c: YahooOptionContract) => sum + num(c.openInterest),
-          0,
-        );
-
-        const totalPutOI = puts.reduce(
-          (sum: number, p: YahooOptionContract) => sum + num(p.openInterest),
-          0,
-        );
-
-        const avgCallIV =
-          calls.length > 0
-            ? calls.reduce(
-                (sum: number, c: YahooOptionContract) => sum + num(c.impliedVolatility),
-                0,
-              ) / calls.length
-            : 0;
-
-        const avgPutIV =
-          puts.length > 0
-            ? puts.reduce(
-                (sum: number, p: YahooOptionContract) => sum + num(p.impliedVolatility),
-                0,
-              ) / puts.length
-            : 0;
-
-        // Find most active strikes
-        const mostActiveCalls = [...calls]
-          .toSorted(
-            (a: YahooOptionContract, b: YahooOptionContract) => num(b.volume) - num(a.volume),
-          )
-          .slice(0, 5)
-          .map((c: YahooOptionContract) => ({
-            strike: c.strike,
-            volume: c.volume,
-            oi: c.openInterest,
-          }));
-
-        const mostActivePuts = [...puts]
-          .toSorted(
-            (a: YahooOptionContract, b: YahooOptionContract) => num(b.volume) - num(a.volume),
-          )
-          .slice(0, 5)
-          .map((p: YahooOptionContract) => ({
-            strike: p.strike,
-            volume: p.volume,
-            oi: p.openInterest,
-          }));
-
-        const summary = {
-          symbol: symbol.toUpperCase(),
-          expirations: options.expirationDates?.length ?? 0,
-          nearestExpiration: options.expirationDates?.[0] ?? null,
-          putCallRatio: {
-            byVolume:
-              totalCallVolume > 0
-                ? Math.round((totalPutVolume / totalCallVolume) * 100) / 100
-                : null,
-            byOpenInterest:
-              totalCallOI > 0 ? Math.round((totalPutOI / totalCallOI) * 100) / 100 : null,
-          },
-          volume: {
-            calls: totalCallVolume,
-            puts: totalPutVolume,
-            total: totalCallVolume + totalPutVolume,
-          },
-          openInterest: {
-            calls: totalCallOI,
-            puts: totalPutOI,
-            total: totalCallOI + totalPutOI,
-          },
-          avgImpliedVolatility: {
-            calls: Math.round(avgCallIV * 10000) / 100, // Convert to percentage
-            puts: Math.round(avgPutIV * 10000) / 100,
-          },
-          mostActiveStrikes: {
-            calls: mostActiveCalls,
-            puts: mostActivePuts,
-          },
+        const openInterest = {
+          calls: total(calls, "openInterest"),
+          puts: total(puts, "openInterest"),
         };
 
         return {
-          content: [{ type: "text" as const, text: JSON.stringify(summary, null, 2) }],
+          symbol: symbol.toUpperCase(),
+          expirations: expirationDates?.length ?? 0,
+          nearestExpiration: expirationDates?.[0] ?? null,
+          putCallRatio: {
+            byVolume: volume.calls > 0 ? round2(volume.puts / volume.calls) : null,
+            byOpenInterest:
+              openInterest.calls > 0 ? round2(openInterest.puts / openInterest.calls) : null,
+          },
+          volume: { ...volume, total: volume.calls + volume.puts },
+          openInterest: { ...openInterest, total: openInterest.calls + openInterest.puts },
+          avgImpliedVolatility: { calls: averageIVPercent(calls), puts: averageIVPercent(puts) },
+          mostActiveStrikes: { calls: mostActiveStrikes(calls), puts: mostActiveStrikes(puts) },
         };
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+      }),
   );
 }

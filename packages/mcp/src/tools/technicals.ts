@@ -1,26 +1,92 @@
-import { toolError } from "./result.js";
-// Technical analysis tools
-
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import {
   analyzeHistory,
-  alpaca as alpacaProvider,
-  type TechnicalIndicators,
+  type alpaca as alpacaProvider,
   type Signal,
+  type TechnicalIndicators,
 } from "@trading/core";
+import { jsonResult, toolError } from "./result.js";
 
 export type TechnicalDependencies = {
   alpaca: Pick<typeof alpacaProvider, "getBars">;
 };
 
-const defaultDependencies: TechnicalDependencies = { alpaca: alpacaProvider };
+function notEnoughData(purpose: string) {
+  return {
+    content: [{ type: "text" as const, text: `Error: Not enough data for ${purpose}` }],
+    isError: true,
+  };
+}
 
-export function registerTechnicalTools(
-  server: McpServer,
-  dependencies: TechnicalDependencies = defaultDependencies,
-) {
-  const { alpaca } = dependencies;
+/** Rule-based signals from at least 20 closes, ordered oldest first. */
+function findSignals(symbol: string, closes: number[]): Signal[] {
+  const timestamp = new Date().toISOString();
+  const signals: Signal[] = [];
+  const price = closes.at(-1) ?? 0;
+  const { rsi14, sma20, sma50, bollingerBands, macd } = analyzeHistory(closes);
+
+  const add = (
+    type: string,
+    direction: Signal["direction"],
+    strength: number,
+    description: string,
+  ) => {
+    signals.push({ symbol, type, direction, strength, timestamp, description });
+  };
+
+  if (rsi14 !== null && rsi14 < 30) {
+    add(
+      "RSI_OVERSOLD",
+      "bullish",
+      (30 - rsi14) / 30,
+      `RSI at ${rsi14.toFixed(2)} indicates oversold conditions`,
+    );
+  } else if (rsi14 !== null && rsi14 > 70) {
+    add(
+      "RSI_OVERBOUGHT",
+      "bearish",
+      (rsi14 - 70) / 30,
+      `RSI at ${rsi14.toFixed(2)} indicates overbought conditions`,
+    );
+  }
+
+  if (sma20 !== null && sma50 !== null) {
+    if (price > sma20 && sma20 > sma50) {
+      add("MA_BULLISH", "bullish", 0.7, "Price above SMA20, SMA20 above SMA50 (bullish alignment)");
+    } else if (price < sma20 && sma20 < sma50) {
+      add("MA_BEARISH", "bearish", 0.7, "Price below SMA20, SMA20 below SMA50 (bearish alignment)");
+    }
+  }
+
+  if (bollingerBands !== null) {
+    if (price < bollingerBands.lower) {
+      add("BB_LOWER", "bullish", 0.6, "Price below lower Bollinger Band (potential bounce)");
+    } else if (price > bollingerBands.upper) {
+      add("BB_UPPER", "bearish", 0.6, "Price above upper Bollinger Band (potential pullback)");
+    }
+  }
+
+  if (macd !== null) {
+    const { value, histogram } = macd;
+    const strength = Math.min(1, Math.abs(histogram) / (Math.abs(value) || 1)) || 0.3;
+
+    if (histogram > 0 && value > 0) {
+      add("MACD_BULLISH", "bullish", strength, "MACD histogram above zero (bullish momentum)");
+    } else if (histogram < 0 && value < 0) {
+      add("MACD_BEARISH", "bearish", strength, "MACD histogram below zero (bearish momentum)");
+    }
+  }
+
+  return signals;
+}
+
+export function registerTechnicalTools(server: McpServer, { alpaca }: TechnicalDependencies) {
+  async function dailyCloses(symbol: string): Promise<number[]> {
+    const bars = await alpaca.getBars(symbol, "1Day", 200);
+
+    return bars.map((bar) => bar.c);
+  }
 
   server.registerTool(
     "get_technicals",
@@ -33,37 +99,21 @@ export function registerTechnicalTools(
       }),
       annotations: { readOnlyHint: true },
     },
-    async ({ symbol }) => {
+    async ({ symbol: input }) => {
+      const symbol = input.toUpperCase();
+
       try {
-        const bars = await alpaca.getBars(symbol.toUpperCase(), "1Day", 200);
-        const closes = bars.map((b) => b.c);
+        const closes = await dailyCloses(symbol);
 
         if (closes.length < 26) {
-          return {
-            content: [
-              {
-                type: "text" as const,
-                text: "Error: Not enough data for indicators",
-              },
-            ],
-            isError: true,
-          };
+          return notEnoughData("indicators");
         }
 
-        const indicators: TechnicalIndicators = {
-          symbol: symbol.toUpperCase(),
+        return await jsonResult((): TechnicalIndicators => ({
+          symbol,
           timestamp: new Date().toISOString(),
           ...analyzeHistory(closes),
-        };
-
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(indicators, null, 2),
-            },
-          ],
-        };
+        }));
       } catch (error) {
         return toolError(error);
       }
@@ -80,136 +130,17 @@ export function registerTechnicalTools(
       }),
       annotations: { readOnlyHint: true },
     },
-    async ({ symbol }) => {
+    async ({ symbol: input }) => {
+      const symbol = input.toUpperCase();
+
       try {
-        const bars = await alpaca.getBars(symbol.toUpperCase(), "1Day", 200);
-        const closes = bars.map((b) => b.c);
-        const signals: Signal[] = [];
-        const currentPrice = closes.at(-1) ?? 0;
+        const closes = await dailyCloses(symbol);
 
         if (closes.length < 20) {
-          return {
-            content: [
-              {
-                type: "text" as const,
-                text: "Error: Not enough data for signals",
-              },
-            ],
-            isError: true,
-          };
+          return notEnoughData("signals");
         }
 
-        const analysis = analyzeHistory(closes);
-        const rsiValue = analysis.rsi14;
-
-        if (rsiValue !== null && rsiValue < 30) {
-          signals.push({
-            symbol: symbol.toUpperCase(),
-            type: "RSI_OVERSOLD",
-            direction: "bullish",
-            strength: (30 - rsiValue) / 30,
-            timestamp: new Date().toISOString(),
-            description: `RSI at ${rsiValue.toFixed(2)} indicates oversold conditions`,
-          });
-        } else if (rsiValue !== null && rsiValue > 70) {
-          signals.push({
-            symbol: symbol.toUpperCase(),
-            type: "RSI_OVERBOUGHT",
-            direction: "bearish",
-            strength: (rsiValue - 70) / 30,
-            timestamp: new Date().toISOString(),
-            description: `RSI at ${rsiValue.toFixed(2)} indicates overbought conditions`,
-          });
-        }
-
-        // Moving average crossover
-        const sma20Val = analysis.sma20;
-        const sma50Val = analysis.sma50;
-
-        if (
-          sma20Val !== null &&
-          sma50Val !== null &&
-          currentPrice > sma20Val &&
-          sma20Val > sma50Val
-        ) {
-          signals.push({
-            symbol: symbol.toUpperCase(),
-            type: "MA_BULLISH",
-            direction: "bullish",
-            strength: 0.7,
-            timestamp: new Date().toISOString(),
-            description: "Price above SMA20, SMA20 above SMA50 (bullish alignment)",
-          });
-        } else if (
-          sma20Val !== null &&
-          sma50Val !== null &&
-          currentPrice < sma20Val &&
-          sma20Val < sma50Val
-        ) {
-          signals.push({
-            symbol: symbol.toUpperCase(),
-            type: "MA_BEARISH",
-            direction: "bearish",
-            strength: 0.7,
-            timestamp: new Date().toISOString(),
-            description: "Price below SMA20, SMA20 below SMA50 (bearish alignment)",
-          });
-        }
-
-        // Bollinger Band signals
-        const bb = analysis.bollingerBands;
-
-        if (bb !== null && currentPrice < bb.lower) {
-          signals.push({
-            symbol: symbol.toUpperCase(),
-            type: "BB_LOWER",
-            direction: "bullish",
-            strength: 0.6,
-            timestamp: new Date().toISOString(),
-            description: "Price below lower Bollinger Band (potential bounce)",
-          });
-        } else if (bb !== null && currentPrice > bb.upper) {
-          signals.push({
-            symbol: symbol.toUpperCase(),
-            type: "BB_UPPER",
-            direction: "bearish",
-            strength: 0.6,
-            timestamp: new Date().toISOString(),
-            description: "Price above upper Bollinger Band (potential pullback)",
-          });
-        }
-
-        // MACD momentum signal
-        const macdData = analysis.macd;
-
-        const macdStrength =
-          macdData === null
-            ? 0
-            : Math.min(1, Math.abs(macdData.histogram) / (Math.abs(macdData.value) || 1)) || 0.3;
-
-        if (macdData !== null && macdData.histogram > 0 && macdData.value > 0) {
-          signals.push({
-            symbol: symbol.toUpperCase(),
-            type: "MACD_BULLISH",
-            direction: "bullish",
-            strength: macdStrength,
-            timestamp: new Date().toISOString(),
-            description: "MACD histogram above zero (bullish momentum)",
-          });
-        } else if (macdData !== null && macdData.histogram < 0 && macdData.value < 0) {
-          signals.push({
-            symbol: symbol.toUpperCase(),
-            type: "MACD_BEARISH",
-            direction: "bearish",
-            strength: macdStrength,
-            timestamp: new Date().toISOString(),
-            description: "MACD histogram below zero (bearish momentum)",
-          });
-        }
-
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify(signals, null, 2) }],
-        };
+        return await jsonResult(() => findSignals(symbol, closes));
       } catch (error) {
         return toolError(error);
       }
