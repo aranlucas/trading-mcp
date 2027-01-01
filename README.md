@@ -10,6 +10,9 @@ This is research infrastructure, not investment advice. Data can be delayed or u
 
 ## Run locally
 
+The MCP package declares `portless.proxy` as `false` because it exchanges messages
+over standard input and output. Only the screener serves HTTP.
+
 Use the Node version in [`.node-version`](.node-version) and the pnpm version in [`package.json`](package.json).
 
 ```bash
