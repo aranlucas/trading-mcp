@@ -2,7 +2,11 @@
 
 import type { Quote } from "../types/index.js";
 import { z } from "zod";
-import { load, type CheerioAPI } from "cheerio";
+import { compile } from "css-select";
+import { type Document, isTag } from "domhandler";
+import { findAll, findOne, textContent } from "domutils";
+import { parse } from "parse5";
+import { adapter } from "parse5-htmlparser2-tree-adapter";
 import { ProviderError } from "../lib/errors.js";
 import { parseQuote, quoteChange } from "../lib/quote.js";
 import {
@@ -60,21 +64,21 @@ function parseVolume(value = ""): number | null {
   return result.success ? result.data : null;
 }
 
-function snapshotFields($: CheerioAPI) {
+function snapshotFields(page: Document) {
   const fields = new Map<string, string>();
-  $("table.snapshot-table2 tr").each((_index, row) => {
-    const cells = $(row).children("td");
 
-    for (let index = 0; index + 1 < cells.length; index += 2) {
-      fields.set(
-        cells.eq(index).text().trim(),
-        cells
-          .eq(index + 1)
-          .text()
-          .trim(),
-      );
+  for (const row of findAll(compile("table.snapshot-table2 tr"), page)) {
+    const cells = row.children.filter((child) => isTag(child) && child.name === "td");
+
+    for (let index = 0; index < cells.length; index += 2) {
+      const label = cells[index];
+      const value = cells[index + 1];
+
+      if (label && value) {
+        fields.set(textContent(label).trim(), textContent(value).trim());
+      }
     }
-  });
+  }
 
   return fields;
 }
@@ -94,14 +98,17 @@ function canonicalTicker(href: string): string {
   return z.tuple([z.string().trim().min(1)]).parse(url.searchParams.getAll("t"))[0];
 }
 
-function snapshotSymbol($: CheerioAPI): string {
-  const tickers = $(".quote-header_ticker-wrapper_ticker, .fullview-ticker")
-    .map((_index, element) => $(element).text())
-    .get();
+function snapshotSymbol(page: Document): string {
+  // Include template fragments so a conflicting symbol cannot be overlooked.
+  const tickers = findAll(
+    compile(".quote-header_ticker-wrapper_ticker, .fullview-ticker"),
+    page,
+  ).map(textContent);
 
-  $("link[rel~='canonical']").each((_index, element) => {
-    tickers.push(canonicalTicker($(element).attr("href") ?? ""));
-  });
+  for (const link of findAll(compile("link[rel~='canonical']"), page)) {
+    tickers.push(canonicalTicker(link.attribs.href ?? ""));
+  }
+
   const normalized = tickers.map((ticker) => ticker.trim().toUpperCase());
   const [symbol] = normalized;
 
@@ -113,15 +120,15 @@ function snapshotSymbol($: CheerioAPI): string {
 }
 
 function parseSnapshot(html: string, symbol: string): Quote {
-  const $ = load(html);
-  const fields = snapshotFields($);
+  const page = parse(html, { treeAdapter: adapter });
+  const fields = snapshotFields(page);
   const price = FinvizPriceSchema.parse(fields.get("Price"));
   const close = optionalPrice.parse(fields.get("Prev Close"));
   const changes = quoteChange(price, close);
 
   return parseQuote(
     {
-      symbol: snapshotSymbol($),
+      symbol: snapshotSymbol(page),
       price,
       open: optionalPrice.parse(fields.get("Open")),
       close,
@@ -262,13 +269,11 @@ export const finviz = {
     }
 
     if (results.length === 0) {
-      const $ = load(html);
-      const table = $("body > table:only-child");
-
-      const emptyTable =
-        table.length === 1 && table.find("tr").length === 0 && !$("body").text().trim();
-
-      const zeroTotal = $("table").length > 0 && /\bTotal:\s*0(?![\d.,])/i.test($("body").text());
+      const page = parse(html, { treeAdapter: adapter });
+      const table = findOne(compile("body > table:only-child"), page);
+      const bodyText = textContent(findAll(compile("body"), page));
+      const emptyTable = table && !findOne(compile("tr"), table) && !bodyText.trim();
+      const zeroTotal = findOne(compile("table"), page) && /\bTotal:\s*0(?![\d.,])/i.test(bodyText);
 
       if (!emptyTable && !zeroTotal) {
         throw new ProviderError({

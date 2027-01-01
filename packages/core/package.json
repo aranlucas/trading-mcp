@@ -38,9 +38,13 @@
   },
   "dependencies": {
     "@alpacahq/alpaca-trade-api": "6.3.1",
-    "cheerio": "1.2.0",
+    "css-select": "7.0.0",
+    "domhandler": "6.0.1",
+    "domutils": "4.1.2",
     "finnhub": "2.0.16",
     "lru-cache": "11.6.6",
+    "parse5": "8.1.1",
+    "parse5-htmlparser2-tree-adapter": "8.0.2",
     "pino": "10.4.0",
     "yahoo-finance2": "4.1.0",
     "zod": "4.6.7"
