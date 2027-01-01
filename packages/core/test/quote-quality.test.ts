@@ -17,6 +17,7 @@ describe("Finviz quote quality", () => {
   it.each([
     snapshot("500", "", "MSFT"),
     '<table class="snapshot-table2"><tr><td>Price</td><td>500</td></tr></table>',
+    snapshot("100") + '<template><span class="fullview-ticker">MSFT</span></template>',
     snapshot("100").replace("t=AAPL", "t=MSFT"),
     snapshot("100").replace("t=AAPL", "t=AAPL&t=MSFT"),
     snapshot("100").replace("https://finviz.com/", "https://finviz.com.attacker.example/"),
