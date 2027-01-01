@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   type YahooQuoteSchema,
+  ProviderError,
   alpaca,
   normalizeYahooQuote,
   yahoo,
@@ -64,7 +65,8 @@ class YahooMarketDataClient implements MarketDataClient {
     }
 
     const requested = new Set(symbols.map((symbol) => symbol.toUpperCase()));
-    const raw = await this.source.getQuotes([...requested]).catch(() => []);
+    const [batch] = await Promise.allSettled([this.source.getQuotes([...requested])]);
+    const raw = batch.status === "fulfilled" ? batch.value : [];
     const list = Array.isArray(raw) ? raw : [raw];
 
     for (const item of list) {
@@ -92,6 +94,16 @@ class YahooMarketDataClient implements MarketDataClient {
       if (result.status === "fulfilled") {
         results.set(result.value.symbol, result.value);
       }
+    }
+
+    // An empty result means that Yahoo knows none of the symbols, so an outage must not look like one.
+    if (results.size === 0 && batch.status === "rejected") {
+      throw new ProviderError({
+        provider: "yahoo",
+        operation: "quote",
+        message: "Yahoo quotes are unavailable.",
+        cause: batch.reason,
+      });
     }
 
     return results;

@@ -208,6 +208,24 @@ describe("Alpaca history through the installed SDK", () => {
     });
   });
 
+  it("reports rejected credentials instead of an empty set of snapshots", async () => {
+    transport.mockImplementation(
+      mockFetch([{ path: "/v2/stocks/bars", status: 401, body: { message: "unauthorized." } }]),
+    );
+
+    const failure = await getSnapshots(["TEST", "OTHER"]).catch(toPublicError);
+
+    expect(failure).toMatchObject({ status: 502, code: "PROVIDER_ERROR" });
+  });
+
+  it("returns no snapshot for a symbol Alpaca does not accept", async () => {
+    transport.mockImplementation(
+      mockFetch([{ path: "/v2/stocks/bars", status: 400, body: { message: "invalid symbol" } }]),
+    );
+
+    expect((await getSnapshots(["BAD"])).size).toBe(0);
+  });
+
   it("propagates a later-page failure instead of returning incomplete history", async () => {
     transport.mockImplementation(
       mockFetch([
@@ -252,6 +270,61 @@ describe("Alpaca financial response boundaries", () => {
         },
       ],
     });
+  });
+
+  it.each([
+    [
+      { equity: "990", last_equity: "1000" },
+      { dayChange: -10, dayChangePercent: -1 },
+    ],
+    [
+      { equity: "1000", last_equity: "0" },
+      { dayChange: 1000, dayChangePercent: null },
+    ],
+    [{ equity: "1000" }, { dayChange: null, dayChangePercent: null }],
+    [{ last_equity: "1000" }, { dayChange: null, dayChangePercent: null }],
+  ])("derives the day change from the previous close's equity: %j", async (account, expected) => {
+    transport.mockImplementation(
+      mockFetch([
+        { path: "/v2/account", body: { cash: "0", buying_power: "0", ...account } },
+        { path: "/v2/positions", body: [] },
+      ]),
+    );
+
+    expect(await getPortfolio()).toMatchObject(expected);
+  });
+
+  it("lists more open orders than the broker's default page of 50", async () => {
+    transport.mockImplementation(
+      mockFetch([
+        {
+          path: "/v2/orders",
+          respond: ({ url }) =>
+            Response.json(
+              Array.from({ length: 60 }, () => wireOrder).slice(
+                0,
+                Number(url.searchParams.get("limit") ?? 50),
+              ),
+            ),
+        },
+      ]),
+    );
+
+    expect(await getOrders()).toHaveLength(60);
+  });
+
+  it("reports an unknown order ID as not found", async () => {
+    transport.mockImplementation(
+      mockFetch([
+        {
+          path: `/v2/orders/${orderId}`,
+          status: 404,
+          body: { code: 40410000, message: "order not found" },
+        },
+      ]),
+    );
+
+    await expect(getOrder(orderId)).rejects.toBeInstanceOf(NotFoundError);
   });
 
   it("rejects partially numeric account values as upstream failures", async () => {

@@ -5,7 +5,7 @@ import { z } from "zod";
 import { compile } from "css-select";
 import { type Document, isTag } from "domhandler";
 import { findAll, findOne, textContent } from "domutils";
-import { parse } from "parse5";
+import { parse, parseFragment } from "parse5";
 import { adapter } from "parse5-htmlparser2-tree-adapter";
 import { ProviderError } from "../lib/errors.js";
 import { parseQuote, quoteChange } from "../lib/quote.js";
@@ -236,7 +236,10 @@ export const finviz = {
       const symbol = ticker.toUpperCase();
 
       const cells = [...row.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)];
-      const companyCell = cells[2]?.[1]?.replaceAll(/<[^>]+>/g, "").trim() ?? "";
+
+      const companyCell = textContent(
+        parseFragment(cells[2]?.[1] ?? "", { treeAdapter: adapter }),
+      ).trim();
 
       // Values that are missing or unreadable stay undefined rather than becoming zero.
       const changeMatch = row.match(/([+-]?\d+\.?\d*)%/);

@@ -1,11 +1,12 @@
 import { z } from "zod";
 import { QuoteSchema } from "@trading/core";
 
+// Yahoo writes class shares with a hyphen (BRK-B); Alpaca uses a dot (BRK.B).
 export const SymbolSchema = z
   .string()
   .min(1)
   .max(10)
-  .regex(/^[A-Z0-9.]+$/i, "Invalid symbol format");
+  .regex(/^[A-Z0-9.-]+$/i, "Invalid symbol format");
 
 export const ScanCriteriaSchema = z.object({
   minPrice: z.number().min(0).optional(),

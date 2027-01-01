@@ -75,6 +75,28 @@ describe("FRED observations", () => {
   );
 });
 
+it("uses the last published value when the newest row is a market holiday", async () => {
+  const rows = [
+    { date: "2026-12-25", value: "." },
+    { date: "2026-12-24", value: "4.5" },
+    { date: "2026-12-23", value: "4.4" },
+  ];
+
+  request.mockImplementation((input) => {
+    const url = new URL(input);
+
+    return Promise.resolve(
+      Response.json(
+        url.pathname.endsWith("/observations")
+          ? { observations: rows.slice(0, Number(url.searchParams.get("limit"))) }
+          : { seriess: [{ id: "DGS10" }] },
+      ),
+    );
+  });
+
+  expect(await fred.getLatest("DGS10")).toMatchObject({ value: 4.5, date: "2026-12-24" });
+});
+
 describe("FRED failed responses", () => {
   it.each([
     {
