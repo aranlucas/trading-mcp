@@ -342,3 +342,32 @@ describe("per-order limits", () => {
     expect(transport.mock.calls.map(([, init]) => init?.method ?? "GET")).toEqual(["GET"]);
   });
 });
+
+it("points a duplicate client order ID at the existing order instead of inviting a new one", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(
+        Response.json({ message: "client_order_id must be unique" }, { status: 422 }),
+      ),
+  );
+
+  const result = await callTool("place_order", {
+    symbol: "TEST",
+    side: "buy",
+    quantity: 1,
+    type: "limit",
+    limitPrice: 1,
+    clientOrderId: "retry-1",
+  });
+
+  const { message } = z
+    .object({ message: z.string() })
+    .parse(JSON.parse(ToolTextSchema.parse(result)));
+
+  expect(result.isError).toBe(true);
+  expect(message).toContain("already exists");
+  expect(message).toContain("get_order_by_client_id");
+  expect(message).not.toContain("Correct the request");
+});

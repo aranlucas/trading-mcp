@@ -131,3 +131,11 @@ describe("Finviz screen failures", () => {
     expect(await finviz.getOversold()).toEqual([]);
   });
 });
+
+it("decodes HTML entities in company names", async () => {
+  stubScreen(
+    row("T", { price: "-", change: "-", volume: "-" }).replace("T Inc", "AT&amp;T &#39;Inc&#39;"),
+  );
+
+  expect(await finviz.getOversold()).toMatchObject([{ symbol: "T", company: "AT&T 'Inc'" }]);
+});

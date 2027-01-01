@@ -78,7 +78,7 @@ async function probeProviderHealth(): Promise<ProviderHealthStatus> {
       ? check(async () => Boolean(await finnhub.getQuote(testSymbol)))
       : notConfigured,
     fred.isConfigured()
-      ? check(async () => (await fred.getSeries("SP500", 1)).length > 0)
+      ? check(async () => (await fred.getSeries("SP500")).length > 0)
       : notConfigured,
     check(async () => Boolean(await finviz.getQuote(testSymbol))),
   ]);

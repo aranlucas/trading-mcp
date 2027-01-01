@@ -115,15 +115,32 @@ export async function getPositions(): Promise<Position[]> {
   }));
 }
 
+// Null means unavailable, never a flat day. Equity includes deposits and withdrawals made since that close.
+function equityChange(
+  equity: string | undefined,
+  lastEquity: string | undefined,
+): Pick<Portfolio, "dayChange" | "dayChangePercent"> {
+  if (equity === undefined || lastEquity === undefined) {
+    return { dayChange: null, dayChangePercent: null };
+  }
+
+  const previous = parseBrokerAmount(lastEquity);
+  const dayChange = parseBrokerAmount(equity) - previous;
+
+  return { dayChange, dayChangePercent: previous > 0 ? (dayChange / previous) * 100 : null };
+}
+
 export async function getPortfolio(): Promise<Portfolio> {
-  const [account, positions] = await Promise.all([getAccount(), getPositions()]);
+  const [account, positions] = await Promise.all([
+    getAlpaca().trading.account.getAccount(),
+    getPositions(),
+  ]);
 
   return {
-    equity: parseBrokerAmount(account.equity),
-    cash: parseBrokerAmount(account.cash),
-    buyingPower: parseBrokerAmount(account.buying_power),
-    dayChange: 0,
-    dayChangePercent: 0,
+    equity: parseBrokerAmount(account.equity ?? "0"),
+    cash: parseBrokerAmount(account.cash ?? "0"),
+    buyingPower: parseBrokerAmount(account.buyingPower ?? "0"),
+    ...equityChange(account.equity, account.lastEquity),
     positions,
   };
 }
@@ -460,11 +477,17 @@ function parseOrderId(orderId: string): string {
 }
 
 export async function getOrder(orderId: string): Promise<Order> {
-  const raw = await getAlpaca().trading.orders.getOrderByOrderID({
-    orderId: parseOrderId(orderId),
-  });
+  const id = parseOrderId(orderId);
 
-  return mapOrder(raw);
+  try {
+    return mapOrder(await getAlpaca().trading.orders.getOrderByOrderID({ orderId: id }));
+  } catch (error) {
+    if (error instanceof errors.ApiError && error.status === 404) {
+      throw new NotFoundError("No order found for this order ID");
+    }
+
+    throw error;
+  }
 }
 
 /** Reconcile a submission by the client order ID sent with it. */
@@ -493,9 +516,12 @@ export async function cancelOrder(orderId: string): Promise<void> {
   await getAlpaca().trading.orders.deleteOrderByOrderID({ orderId: parseOrderId(orderId) });
 }
 
+/** The most recent orders, up to the 500 that Alpaca returns at once. */
 export async function getOrders(status = "open"): Promise<Order[]> {
   const raw = await getAlpaca().trading.orders.getAllOrders({
     status: z.enum(["open", "closed", "all"]).parse(status),
+    // The API returns only 50 orders unless the request asks for more.
+    limit: 500,
   });
 
   return raw.map((order) => mapOrder(order));
@@ -515,18 +541,37 @@ export function mapMarketClock(
   };
 }
 
-// Symbols whose quote fails are left out.
+// An unknown symbol has no bars, and Alpaca refuses a malformed one.
+// oxlint-disable-next-line anti-slop/no-unknown-parameters
+function isUnusableSymbol(error: unknown): boolean {
+  return (
+    error instanceof NotFoundError ||
+    (error instanceof errors.ApiError && [400, 404, 422].includes(error.status))
+  );
+}
+
+// Symbols whose quote fails are left out. When none succeeds because Alpaca failed, throw: an empty
+// result would read as "nothing matched".
 export async function getSnapshots(symbols: string[]): Promise<Map<string, Quote>> {
   const results = new Map<string, Quote>();
+  const failures: unknown[] = [];
 
   await Promise.all(
     symbols.map(async (symbol) => {
       try {
         const quote = await getQuote(symbol);
         results.set(symbol, quote);
-      } catch {}
+      } catch (error) {
+        if (!isUnusableSymbol(error)) {
+          failures.push(error);
+        }
+      }
     }),
   );
+
+  if (results.size === 0 && failures.length > 0) {
+    throw failures[0];
+  }
 
   return results;
 }

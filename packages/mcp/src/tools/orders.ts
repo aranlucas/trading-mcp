@@ -15,6 +15,21 @@ export type OrderDependencies = {
   >;
 };
 
+type OrderSubmissionFailure = ReturnType<typeof alpacaProvider.describeOrderSubmissionFailure>;
+
+function submissionAdvice({ status, error }: OrderSubmissionFailure): string {
+  if (status === "submit_unconfirmed") {
+    return "Submission outcome is unconfirmed; the order may exist. Call get_order_by_client_id with this clientOrderId before anything else. Only if it reports no order, retry with the same clientOrderId.";
+  }
+
+  // An earlier submission that looked lost can still have arrived. A new ID would place a second order.
+  if (error.message.includes("client_order_id must be unique")) {
+    return "An order with this clientOrderId already exists, so this request created nothing. Call get_order_by_client_id to see it before placing another order.";
+  }
+
+  return "The order was not accepted. Correct the request before submitting again.";
+}
+
 const defaultDependencies: OrderDependencies = { alpaca: alpacaProvider };
 
 export function registerOrderTools(
@@ -96,10 +111,7 @@ export function registerOrderTools(
                 accountMode,
                 clientOrderId,
                 ...failure,
-                message:
-                  failure.status === "submit_rejected"
-                    ? "The order was not accepted. Correct the request before submitting again."
-                    : "Submission outcome is unconfirmed; the order may exist. Call get_order_by_client_id with this clientOrderId before anything else. Only if it reports no order, retry with the same clientOrderId.",
+                message: submissionAdvice(failure),
               }),
             },
           ],
@@ -150,7 +162,7 @@ export function registerOrderTools(
     "list_orders",
     {
       title: "List Orders",
-      description: "List orders by status",
+      description: "List orders by status, newest first, up to 500",
       inputSchema: z.object({
         status: z.enum(["open", "closed", "all"]).default("open").describe("Order status filter"),
       }),

@@ -96,8 +96,9 @@ export const fred = {
   },
 
   async getLatest(seriesId: string): Promise<EconomicSeries | null> {
+    // Daily series list market holidays as missing, so the newest row alone can hold no value.
     const [[latest], info] = await Promise.all([
-      this.getSeries(seriesId, 1),
+      this.getSeries(seriesId),
       this.getSeriesInfo(seriesId),
     ]);
 

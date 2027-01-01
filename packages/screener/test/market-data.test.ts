@@ -106,6 +106,20 @@ describe("Yahoo screening snapshots", () => {
     expect(snapshots.get("MSFT")?.price).toBe(200);
   });
 
+  it("reports an outage instead of an empty result, and keeps unknown symbols empty", async () => {
+    vi.stubEnv("SCREENER_PROVIDER", "yahoo");
+    const outage = new Error("synthetic-private-outage");
+    yahoo.getQuotes.mockRejectedValueOnce(outage).mockResolvedValueOnce([]);
+    yahoo.getQuote.mockRejectedValueOnce(outage).mockRejectedValueOnce(new Error("unknown"));
+    const client = getMarketDataClient(yahoo);
+
+    await expect(client.getSnapshots(["AAPL"])).rejects.toMatchObject({
+      status: 502,
+      message: "Yahoo quotes are unavailable.",
+    });
+    expect((await client.getSnapshots(["NOTREAL99"])).size).toBe(0);
+  });
+
   it("uses the shared quote contract and excludes unusable prices and unrequested symbols", async () => {
     vi.stubEnv("SCREENER_PROVIDER", "yahoo");
     yahoo.getQuote

@@ -17,8 +17,9 @@ export interface Portfolio {
   equity: number;
   cash: number;
   buyingPower: number;
-  dayChange: number;
-  dayChangePercent: number;
+  /** Equity change since the previous trading day's close; null when the broker omits either value. */
+  dayChange: number | null;
+  dayChangePercent: number | null;
   positions: Position[];
 }
 

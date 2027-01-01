@@ -115,10 +115,10 @@ export class Backtester {
       i += holdingPeriod;
     }
 
-    return this.calculateStats(strategy, trades);
+    return this.calculateStats(strategy, trades, holdingPeriod);
   }
 
-  private calculateStats(strategy: string, trades: Trade[]): BacktestResult {
+  private calculateStats(strategy: string, trades: Trade[], holdingPeriod: number): BacktestResult {
     if (trades.length === 0) {
       return {
         strategy,
@@ -154,7 +154,7 @@ export class Backtester {
       trades.reduce((a, b) => a + (b.pnlPercent - avgPnlPercent) ** 2, 0) / trades.length;
 
     const stdDev = Math.sqrt(variance);
-    const sharpeRatio = stdDev > 0 ? (avgPnlPercent / stdDev) * Math.sqrt(252 / 5) : 0;
+    const sharpeRatio = stdDev > 0 ? (avgPnlPercent / stdDev) * Math.sqrt(252 / holdingPeriod) : 0;
 
     return {
       strategy,
